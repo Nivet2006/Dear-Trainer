@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { DEPARTMENTS, SEMESTERS, TOPICS, QuestionSubmission } from "../data/knowledge";
+import { DEPARTMENTS, SEMESTERS, TOPICS, TopicItem, QuestionSubmission } from "../data/knowledge";
 import { saveQuestionSubmission } from "../lib/storage";
 import { addQuestionToFirestore } from "../lib/firestore";
 import { generateTrainerDraft } from "../lib/ai-engine";
@@ -11,12 +11,21 @@ import { useAuth } from "../context/AuthContext";
 interface AskSectionProps {
   initialTopic?: string;
   onSubmitted?: (submission: QuestionSubmission) => void;
+  topics?: TopicItem[];
+  departments?: string[];
+  semesters?: string[];
 }
 
 export const AskSection: React.FC<AskSectionProps> = ({
   initialTopic = "",
   onSubmitted,
+  topics,
+  departments,
+  semesters,
 }) => {
+  const activeTopics = topics && topics.length > 0 ? topics : TOPICS;
+  const activeDepartments = departments && departments.length > 0 ? departments : Array.from(DEPARTMENTS);
+  const activeSemesters = semesters && semesters.length > 0 ? semesters : Array.from(SEMESTERS);
   const { user } = useAuth();
   const [formData, setFormData] = useState({
     studentName: "",
@@ -244,7 +253,7 @@ export const AskSection: React.FC<AskSectionProps> = ({
                     className="w-full px-4 py-3 rounded-xl border border-brand-line bg-brand-background/40 focus:bg-white focus:border-brand-primary outline-none text-sm transition-all"
                   >
                     <option value="">Select your department</option>
-                    {DEPARTMENTS.map((dept) => (
+                    {activeDepartments.map((dept) => (
                       <option key={dept} value={dept}>
                         {dept}
                       </option>
@@ -264,7 +273,7 @@ export const AskSection: React.FC<AskSectionProps> = ({
                     className="w-full px-4 py-3 rounded-xl border border-brand-line bg-brand-background/40 focus:bg-white focus:border-brand-primary outline-none text-sm transition-all"
                   >
                     <option value="">Select semester</option>
-                    {SEMESTERS.map((sem) => (
+                    {activeSemesters.map((sem) => (
                       <option key={sem} value={sem}>
                         {sem} Semester
                       </option>
@@ -285,7 +294,7 @@ export const AskSection: React.FC<AskSectionProps> = ({
                   className="w-full px-4 py-3 rounded-xl border border-brand-line bg-brand-background/40 focus:bg-white focus:border-brand-primary outline-none text-sm transition-all"
                 >
                   <option value="">Select a soft-skills area</option>
-                  {TOPICS.map((topic) => (
+                  {activeTopics.map((topic) => (
                     <option key={topic.id} value={topic.name}>
                       {topic.icon} {topic.name}
                     </option>

@@ -1,6 +1,8 @@
 import {
   collection,
   doc,
+  getDoc,
+  setDoc,
   addDoc,
   updateDoc,
   deleteDoc,
@@ -8,22 +10,36 @@ import {
   query,
   orderBy,
   serverTimestamp,
+  arrayUnion,
+  arrayRemove,
 } from "firebase/firestore";
 import { db } from "./firebase";
-import { QuestionSubmission, INITIAL_QUESTIONS } from "../data/knowledge";
+import {
+  QuestionSubmission,
+  ConversationMessage,
+  TopicItem,
+  LearningModule,
+  DEFAULT_TOPICS,
+  DEFAULT_LEARNING_MODULES,
+  DEFAULT_DEPARTMENTS,
+  DEFAULT_SEMESTERS,
+} from "../data/knowledge";
 import { getStoredQuestions } from "./storage";
 
-const COLLECTION_NAME = "questions";
+const QUESTIONS_COLLECTION = "questions";
+const TOPICS_COLLECTION = "topics";
+const MODULES_COLLECTION = "learning_modules";
+const SETTINGS_COLLECTION = "settings";
 
-/**
- * Subscribe to real-time updates from Firestore 'questions' collection.
- * Falls back gracefully to localStorage if offline or during rule initial setup.
- */
+// ==========================================
+// 1. DYNAMIC QUESTIONS
+// ==========================================
+
 export function subscribeToQuestions(
   onUpdate: (questions: QuestionSubmission[]) => void
 ): () => void {
   try {
-    const q = query(collection(db, COLLECTION_NAME), orderBy("submittedAt", "desc"));
+    const q = query(collection(db, QUESTIONS_COLLECTION), orderBy("submittedAt", "desc"));
 
     const unsubscribe = onSnapshot(
       q,
@@ -47,41 +63,40 @@ export function subscribeToQuestions(
               answeredAt: data.answeredAt?.toDate
                 ? data.answeredAt.toDate().toISOString()
                 : data.answeredAt || undefined,
+              messages: data.messages || [],
             };
           });
           onUpdate(items);
         } else {
-          // If Firestore collection has no documents yet, provide the initial sample questions
+          // Dynamic empty database: No hardcoded questions!
           const local = getStoredQuestions();
-          onUpdate(local.length > 0 ? local : INITIAL_QUESTIONS);
+          onUpdate(local.length > 0 ? local : []);
         }
       },
       (error) => {
-        console.warn("Firestore snapshot listener notice (falling back to local storage):", error.message);
+        console.warn("Firestore snapshot listener notice (local storage fallback):", error.message);
         onUpdate(getStoredQuestions());
       }
     );
 
     return unsubscribe;
   } catch (err) {
-    console.warn("Could not attach Firestore listener:", err);
+    console.warn("Could not attach Firestore questions listener:", err);
     onUpdate(getStoredQuestions());
     return () => {};
   }
 }
 
-/**
- * Add a new question to Firestore.
- */
 export async function addQuestionToFirestore(
   data: Omit<QuestionSubmission, "id" | "status" | "submittedAt">
 ): Promise<string> {
   try {
-    const docRef = await addDoc(collection(db, COLLECTION_NAME), {
+    const docRef = await addDoc(collection(db, QUESTIONS_COLLECTION), {
       ...data,
       status: "New",
       submittedAt: serverTimestamp(),
       createdAtIso: new Date().toISOString(),
+      messages: [],
     });
     return docRef.id;
   } catch (error) {
@@ -90,15 +105,12 @@ export async function addQuestionToFirestore(
   }
 }
 
-/**
- * Update question status and trainer answer in Firestore.
- */
 export async function updateQuestionInFirestore(
   id: string,
   updates: Partial<QuestionSubmission>
 ): Promise<void> {
   try {
-    const docRef = doc(db, COLLECTION_NAME, id);
+    const docRef = doc(db, QUESTIONS_COLLECTION, id);
     const payload: Record<string, unknown> = { ...updates };
     if (updates.trainerAnswer) {
       payload.answeredAt = serverTimestamp();
@@ -110,14 +122,244 @@ export async function updateQuestionInFirestore(
   }
 }
 
-/**
- * Delete a question from Firestore.
- */
 export async function deleteQuestionFromFirestore(id: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, COLLECTION_NAME, id));
+    await deleteDoc(doc(db, QUESTIONS_COLLECTION, id));
   } catch (error) {
     console.error("Error deleting question from Firestore:", error);
     throw error;
   }
+}
+
+export async function addMessageToQuestionInFirestore(
+  id: string,
+  message: ConversationMessage,
+  newStatus?: "New" | "In review" | "Answered"
+): Promise<void> {
+  try {
+    const docRef = doc(db, QUESTIONS_COLLECTION, id);
+    const payload: Record<string, unknown> = {
+      messages: arrayUnion(message),
+    };
+    if (newStatus) {
+      payload.status = newStatus;
+    }
+    await updateDoc(docRef, payload);
+  } catch (error) {
+    console.error("Error adding message in Firestore:", error);
+    throw error;
+  }
+}
+
+// ==========================================
+// 2. DYNAMIC TOPICS
+// ==========================================
+
+export function subscribeToTopics(
+  onUpdate: (topics: TopicItem[]) => void
+): () => void {
+  try {
+    const topicsRef = collection(db, TOPICS_COLLECTION);
+    const unsubscribe = onSnapshot(
+      topicsRef,
+      async (snapshot) => {
+        if (!snapshot.empty) {
+          const items: TopicItem[] = snapshot.docs.map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              name: data.name || "Untitled Topic",
+              icon: data.icon || "💬",
+              summary: data.summary || "",
+              details: Array.isArray(data.details) ? data.details : [],
+            };
+          });
+          onUpdate(items);
+        } else {
+          // Seed defaults into database if freshly created
+          try {
+            for (const t of DEFAULT_TOPICS) {
+              await setDoc(doc(db, TOPICS_COLLECTION, t.id), t);
+            }
+          } catch {
+            // If offline, provide default topics
+          }
+          onUpdate(DEFAULT_TOPICS);
+        }
+      },
+      (err) => {
+        console.warn("Topics listener notice:", err.message);
+        onUpdate(DEFAULT_TOPICS);
+      }
+    );
+    return unsubscribe;
+  } catch {
+    onUpdate(DEFAULT_TOPICS);
+    return () => {};
+  }
+}
+
+export async function addTopicToFirestore(topic: Omit<TopicItem, "id"> & { id?: string }): Promise<void> {
+  const id = topic.id || "topic_" + Date.now().toString(36);
+  await setDoc(doc(db, TOPICS_COLLECTION, id), { ...topic, id });
+}
+
+// ==========================================
+// 3. DYNAMIC LEARNING MODULES
+// ==========================================
+
+export function subscribeToLearningModules(
+  onUpdate: (modules: LearningModule[]) => void
+): () => void {
+  try {
+    const modulesRef = collection(db, MODULES_COLLECTION);
+    const unsubscribe = onSnapshot(
+      modulesRef,
+      async (snapshot) => {
+        if (!snapshot.empty) {
+          const items: LearningModule[] = snapshot.docs.map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              category: data.category || "GENERAL",
+              title: data.title || "Untitled Blueprint",
+              timeGuideline: data.timeGuideline || undefined,
+              summary: data.summary || "",
+              steps: Array.isArray(data.steps) ? data.steps : [],
+            };
+          });
+          onUpdate(items);
+        } else {
+          // Seed defaults into database if empty
+          try {
+            for (const m of DEFAULT_LEARNING_MODULES) {
+              await setDoc(doc(db, MODULES_COLLECTION, m.id), m);
+            }
+          } catch {
+            // fallback
+          }
+          onUpdate(DEFAULT_LEARNING_MODULES);
+        }
+      },
+      (err) => {
+        console.warn("Learning modules listener notice:", err.message);
+        onUpdate(DEFAULT_LEARNING_MODULES);
+      }
+    );
+    return unsubscribe;
+  } catch {
+    onUpdate(DEFAULT_LEARNING_MODULES);
+    return () => {};
+  }
+}
+
+// ==========================================
+// 4. DYNAMIC ACADEMIC METADATA (DEPARTMENTS & SEMESTERS)
+// ==========================================
+
+export function subscribeToAcademicMeta(
+  onUpdate: (meta: { departments: string[]; semesters: string[] }) => void
+): () => void {
+  try {
+    const docRef = doc(db, SETTINGS_COLLECTION, "academic");
+    const unsubscribe = onSnapshot(
+      docRef,
+      async (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          onUpdate({
+            departments: Array.isArray(data.departments) && data.departments.length > 0
+              ? data.departments
+              : Array.from(DEFAULT_DEPARTMENTS),
+            semesters: Array.isArray(data.semesters) && data.semesters.length > 0
+              ? data.semesters
+              : Array.from(DEFAULT_SEMESTERS),
+          });
+        } else {
+          // Seed initial config into Firestore
+          try {
+            await setDoc(docRef, {
+              departments: Array.from(DEFAULT_DEPARTMENTS),
+              semesters: Array.from(DEFAULT_SEMESTERS),
+            });
+          } catch {
+            // fallback
+          }
+          onUpdate({
+            departments: Array.from(DEFAULT_DEPARTMENTS),
+            semesters: Array.from(DEFAULT_SEMESTERS),
+          });
+        }
+      },
+      () => {
+        onUpdate({
+          departments: Array.from(DEFAULT_DEPARTMENTS),
+          semesters: Array.from(DEFAULT_SEMESTERS),
+        });
+      }
+    );
+    return unsubscribe;
+  } catch {
+    onUpdate({
+      departments: Array.from(DEFAULT_DEPARTMENTS),
+      semesters: Array.from(DEFAULT_SEMESTERS),
+    });
+    return () => {};
+  }
+}
+
+// ==========================================
+// 5. DYNAMIC AUTHORIZED ADMIN / TRAINER EMAILS
+// ==========================================
+
+const DEFAULT_ADMIN_EMAILS = ["onepercentclub.admin@gmail.com"];
+
+export function subscribeToAdminEmails(
+  onUpdate: (emails: string[]) => void
+): () => void {
+  try {
+    const docRef = doc(db, SETTINGS_COLLECTION, "admins");
+    const unsubscribe = onSnapshot(
+      docRef,
+      async (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          const list: string[] = Array.isArray(data.emails) ? data.emails : DEFAULT_ADMIN_EMAILS;
+          onUpdate(list);
+        } else {
+          // Seed default admin in Firestore
+          try {
+            await setDoc(docRef, { emails: DEFAULT_ADMIN_EMAILS });
+          } catch {
+            // fallback
+          }
+          onUpdate(DEFAULT_ADMIN_EMAILS);
+        }
+      },
+      () => {
+        onUpdate(DEFAULT_ADMIN_EMAILS);
+      }
+    );
+    return unsubscribe;
+  } catch {
+    onUpdate(DEFAULT_ADMIN_EMAILS);
+    return () => {};
+  }
+}
+
+export async function addAdminEmailToFirestore(email: string): Promise<void> {
+  const normalized = email.trim().toLowerCase();
+  const docRef = doc(db, SETTINGS_COLLECTION, "admins");
+  const snap = await getDoc(docRef);
+  if (snap.exists()) {
+    await updateDoc(docRef, { emails: arrayUnion(normalized) });
+  } else {
+    await setDoc(docRef, { emails: [normalized, ...DEFAULT_ADMIN_EMAILS] });
+  }
+}
+
+export async function removeAdminEmailFromFirestore(email: string): Promise<void> {
+  const normalized = email.trim().toLowerCase();
+  const docRef = doc(db, SETTINGS_COLLECTION, "admins");
+  await updateDoc(docRef, { emails: arrayRemove(normalized) });
 }

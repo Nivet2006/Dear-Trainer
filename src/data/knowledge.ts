@@ -1,3 +1,11 @@
+export interface ConversationMessage {
+  id: string;
+  sender: "student" | "trainer";
+  senderName: string;
+  text: string;
+  sentAt: string;
+}
+
 export interface QuestionSubmission {
   id: string;
   studentName: string;
@@ -12,6 +20,7 @@ export interface QuestionSubmission {
   answeredAt?: string;
   aiSuggestedNotes?: string;
   isPublicFAQ?: boolean;
+  messages?: ConversationMessage[];
 }
 
 export interface TopicItem {
@@ -31,8 +40,7 @@ export interface LearningModule {
   steps: { label: string; detail: string }[];
 }
 
-
-export const DEPARTMENTS = [
+export const DEFAULT_DEPARTMENTS = [
   "Computer Science & Engineering",
   "Information Science & Engineering",
   "Electronics & Communication Engineering",
@@ -44,7 +52,7 @@ export const DEPARTMENTS = [
   "Other",
 ] as const;
 
-export const SEMESTERS = [
+export const DEFAULT_SEMESTERS = [
   "1st",
   "2nd",
   "3rd",
@@ -56,7 +64,7 @@ export const SEMESTERS = [
   "Other",
 ] as const;
 
-export const TOPICS: TopicItem[] = [
+export const DEFAULT_TOPICS: TopicItem[] = [
   {
     id: "communication-skills",
     name: "Communication Skills",
@@ -66,8 +74,8 @@ export const TOPICS: TopicItem[] = [
       "Verbal and non-verbal communication",
       "Overcoming vernacular language hesitation",
       "Everyday clarity and active listening",
-      "Expressing technical ideas simply"
-    ]
+      "Expressing technical ideas simply",
+    ],
   },
   {
     id: "confidence-personality",
@@ -78,8 +86,8 @@ export const TOPICS: TopicItem[] = [
       "Self-awareness and objective reflection",
       "Growth mindset & beating imposter syndrome",
       "Professional demeanor and daily posture",
-      "Constructive self-image"
-    ]
+      "Constructive self-image",
+    ],
   },
   {
     id: "public-speaking",
@@ -90,8 +98,8 @@ export const TOPICS: TopicItem[] = [
       "Physiological stage anxiety & breathing control",
       "JAM (Just-A-Minute) impromptu drills",
       "Speech structure (Hook, Body, Conclusion)",
-      "Vocal pacing & eliminating filler words"
-    ]
+      "Vocal pacing & eliminating filler words",
+    ],
   },
   {
     id: "presentation-skills",
@@ -101,8 +109,8 @@ export const TOPICS: TopicItem[] = [
     details: [
       "Slide deck clarity (less text, strong visuals)",
       "Technical project defense and lab viva mastery",
-      "Audience engagement and handling tricky questions"
-    ]
+      "Audience engagement and handling tricky questions",
+    ],
   },
   {
     id: "group-discussion",
@@ -113,8 +121,8 @@ export const TOPICS: TopicItem[] = [
       "Effective opening and topic framing",
       "Polite intervention without shouting",
       "Synthesizing peer viewpoints",
-      "Balanced closing summaries"
-    ]
+      "Balanced closing summaries",
+    ],
   },
   {
     id: "interview-skills",
@@ -125,8 +133,8 @@ export const TOPICS: TopicItem[] = [
       "The 45–60s crisp self-introduction",
       "STAR framework for behavioral answers",
       "Addressing weaknesses without self-sabotage",
-      "Placement drive situational questions"
-    ]
+      "Placement drive situational questions",
+    ],
   },
   {
     id: "resume-linkedin",
@@ -137,8 +145,8 @@ export const TOPICS: TopicItem[] = [
       "ATS-compliant single page formats",
       "Action-verb bullet points with metrics",
       "Showcasing student projects & GitHub links",
-      "LinkedIn networking etiquette"
-    ]
+      "LinkedIn networking etiquette",
+    ],
   },
   {
     id: "teamwork-leadership",
@@ -148,8 +156,8 @@ export const TOPICS: TopicItem[] = [
     details: [
       "Peer accountability in final year projects",
       "De-escalating team disagreements",
-      "Task delegation and active follow-up"
-    ]
+      "Task delegation and active follow-up",
+    ],
   },
   {
     id: "time-management",
@@ -159,8 +167,8 @@ export const TOPICS: TopicItem[] = [
     details: [
       "Eisenhower Matrix (Urgent vs Important)",
       "Balancing semester internals with placement prep",
-      "Beating procrastination with 25-min pomodoros"
-    ]
+      "Beating procrastination with 25-min pomodoros",
+    ],
   },
   {
     id: "professional-etiquette",
@@ -170,8 +178,8 @@ export const TOPICS: TopicItem[] = [
     details: [
       "Formal email drafting to professors & recruiters",
       "Meeting punctuality and digital communication hygiene",
-      "Cross-cultural and gender-inclusive etiquette"
-    ]
+      "Cross-cultural and gender-inclusive etiquette",
+    ],
   },
   {
     id: "other-soft-skills",
@@ -180,12 +188,12 @@ export const TOPICS: TopicItem[] = [
     summary: "Any other question related to personal growth, campus life, or professional preparation.",
     details: [
       "Custom questions spanning multiple domains",
-      "Personal guidance and habit building"
-    ]
-  }
+      "Personal guidance and habit building",
+    ],
+  },
 ];
 
-export const LEARNING_MODULES: LearningModule[] = [
+export const DEFAULT_LEARNING_MODULES: LearningModule[] = [
   {
     id: "self-intro",
     category: "COMMUNICATION",
@@ -196,8 +204,8 @@ export const LEARNING_MODULES: LearningModule[] = [
       { label: "1. Identity & Year", detail: "Name, current semester, and department at GCEM." },
       { label: "2. Current Focus", detail: "Core technologies, key subjects, or ongoing projects." },
       { label: "3. Genuine Interest", detail: "Specific domain you find fascinating (e.g. AI, VLSI, Cloud)." },
-      { label: "4. Near-Term Goal", detail: "What you are actively preparing for or striving towards." }
-    ]
+      { label: "4. Near-Term Goal", detail: "What you are actively preparing for or striving towards." },
+    ],
   },
   {
     id: "star-method",
@@ -208,8 +216,8 @@ export const LEARNING_MODULES: LearningModule[] = [
       { label: "S - Situation", detail: "Set the context and the problem you were facing." },
       { label: "T - Task", detail: "State the specific responsibility or goal given to you." },
       { label: "A - Action", detail: "Describe the concrete actions YOU personally took." },
-      { label: "R - Result", detail: "Share the measurable outcome and key lesson learned." }
-    ]
+      { label: "R - Result", detail: "Share the measurable outcome and key lesson learned." },
+    ],
   },
   {
     id: "one-minute-drill",
@@ -220,8 +228,8 @@ export const LEARNING_MODULES: LearningModule[] = [
       { label: "1. Pick a Topic", detail: "Choose an everyday topic (e.g., 'My favourite book' or 'Smart Cities')." },
       { label: "2. Speak 60 Seconds", detail: "Start speaking without stopping or using scripts." },
       { label: "3. Record & Review", detail: "Listen to the recording; count 'um's, 'ah's, and observe your pace." },
-      { label: "4. Repeat Daily", detail: "Practice once a day for 7 days to feel immediate confidence." }
-    ]
+      { label: "4. Repeat Daily", detail: "Practice once a day for 7 days to feel immediate confidence." },
+    ],
   },
   {
     id: "skill-mirror",
@@ -231,8 +239,8 @@ export const LEARNING_MODULES: LearningModule[] = [
     steps: [
       { label: "3 Strengths", detail: "Write down 3 qualities you genuinely do well." },
       { label: "1 Growth Area", detail: "Identify one specific skill gap limiting your progress." },
-      { label: "1 Micro-Action", detail: "Commit to one small practice step to execute this week." }
-    ]
+      { label: "1 Micro-Action", detail: "Commit to one small practice step to execute this week." },
+    ],
   },
   {
     id: "active-listening",
@@ -242,8 +250,8 @@ export const LEARNING_MODULES: LearningModule[] = [
     steps: [
       { label: "1. Total Attention", detail: "Listen without interrupting or mentally preparing your reply." },
       { label: "2. Paraphrase", detail: "Briefly reflect back what the speaker said to confirm alignment." },
-      { label: "3. Clarify", detail: "Ask one thoughtful follow-up question to deepen the conversation." }
-    ]
+      { label: "3. Clarify", detail: "Ask one thoughtful follow-up question to deepen the conversation." },
+    ],
   },
   {
     id: "email-blueprint",
@@ -254,47 +262,13 @@ export const LEARNING_MODULES: LearningModule[] = [
       { label: "Subject", detail: "Concise, meaningful, and specific (e.g. 'Leave Request - John Doe - CSE 5th Sem')." },
       { label: "Salutation", detail: "Formal and polite greeting ('Dear Professor / Respected Sir/Ma'am')." },
       { label: "Purpose", detail: "State your reason for writing in the very first sentence." },
-      { label: "Details & Sign-off", detail: "Include essential bullet points and sign with your Name, USN, and Dept." }
-    ]
-  }
+      { label: "Details & Sign-off", detail: "Include essential bullet points and sign with your Name, USN, and Dept." },
+    ],
+  },
 ];
 
-
-export const INITIAL_QUESTIONS: QuestionSubmission[] = [
-  {
-    id: "demo-q1",
-    studentName: "Aditi Rao",
-    collegeEmail: "aditi.ece@gcem.edu.in",
-    department: "Electronics & Communication Engineering",
-    semester: "5th",
-    topic: "Public Speaking",
-    question: "How do I stop getting nervous during presentations? My hands tremble and my mind goes blank even when I know the technical content well.",
-    status: "New",
-    submittedAt: "2026-11-06T10:30:00Z"
-  },
-  {
-    id: "demo-q2",
-    studentName: "Rohan Kumar",
-    collegeEmail: "rohan.cse@gcem.edu.in",
-    department: "Computer Science & Engineering",
-    semester: "7th",
-    topic: "Interview Skills",
-    question: "How should I explain a weakness in an HR interview without sounding incompetent or using fake answers like 'I work too hard'?",
-    status: "In review",
-    submittedAt: "2026-11-05T14:15:00Z"
-  },
-  {
-    id: "demo-q3",
-    studentName: "Sneha Patil",
-    collegeEmail: "sneha.aero@gcem.edu.in",
-    department: "Aeronautical Engineering",
-    semester: "3rd",
-    topic: "Communication Skills",
-    question: "How can I improve my English fluency? In my home town I spoke mostly Kannada, and now in college I hesitate when speaking in group discussions.",
-    status: "Answered",
-    submittedAt: "2026-11-04T09:00:00Z",
-    trainerAnswer: "Hello Sneha! First, give yourself credit: transitioning from your regional language to English in college is a commendable journey, and almost every student experiences this initial hesitation.\n\nHere is your practical 3-step action plan:\n1. 1-Minute Daily Voice Journal: Each evening, talk into your phone recorder for 60 seconds about what you did today in simple English. Do not stop to correct grammar while recording.\n2. Shadow Reading: Pick an article or a TED talk transcript. Read it aloud for 5 minutes daily. This builds tongue-muscle memory for natural pronunciation.\n3. The 'Clarity Over Perfection' Mindset: In GDs, use short 4-word sentences rather than complex sentences. Start by simply agreeing and adding one point: 'I agree with Rohan, and I would like to add...'\n\nTry the 1-minute voice journal for the next 5 days. You will notice your hesitation dropping significantly!",
-    answeredAt: "2026-11-04T16:30:00Z"
-  }
-];
-
+// Backwards compatibility aliases
+export const DEPARTMENTS = DEFAULT_DEPARTMENTS;
+export const SEMESTERS = DEFAULT_SEMESTERS;
+export const TOPICS = DEFAULT_TOPICS;
+export const LEARNING_MODULES = DEFAULT_LEARNING_MODULES;

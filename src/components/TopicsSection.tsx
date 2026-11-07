@@ -1,19 +1,22 @@
 "use client";
 
 import React from "react";
-import { TOPICS } from "../data/knowledge";
+import { TOPICS, TopicItem } from "../data/knowledge";
 import { ArrowRight } from "lucide-react";
 
 interface TopicsSectionProps {
   onSelectTopic: (topicName: string) => void;
   featuredOnly?: boolean;
+  topics?: TopicItem[];
 }
 
 export const TopicsSection: React.FC<TopicsSectionProps> = ({
   onSelectTopic,
   featuredOnly = false,
+  topics,
 }) => {
-  const displayTopics = featuredOnly ? TOPICS.slice(0, 3) : TOPICS;
+  const allTopics = topics && topics.length > 0 ? topics : TOPICS;
+  const displayTopics = featuredOnly ? allTopics.slice(0, 3) : allTopics;
 
   return (
     <section className="space-y-6">

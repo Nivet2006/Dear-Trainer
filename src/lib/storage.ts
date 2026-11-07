@@ -1,21 +1,20 @@
-import { QuestionSubmission, INITIAL_QUESTIONS } from "../data/knowledge";
+import { QuestionSubmission, ConversationMessage } from "../data/knowledge";
 
 const STORAGE_KEY = "dear_trainer_questions_v1";
 
 export function getStoredQuestions(): QuestionSubmission[] {
   if (typeof window === "undefined") {
-    return INITIAL_QUESTIONS;
+    return [];
   }
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_QUESTIONS));
-      return INITIAL_QUESTIONS;
+      return [];
     }
     return JSON.parse(raw) as QuestionSubmission[];
   } catch (err) {
     console.error("Failed to load questions from storage", err);
-    return INITIAL_QUESTIONS;
+    return [];
   }
 }
 
@@ -25,6 +24,7 @@ export function saveQuestionSubmission(data: Omit<QuestionSubmission, "id" | "st
     id: "q_" + Date.now().toString(36) + Math.random().toString(36).substring(2, 6),
     status: "New",
     submittedAt: new Date().toISOString(),
+    messages: [],
   };
 
   const current = getStoredQuestions();
@@ -57,15 +57,37 @@ export function updateQuestionStatusAndAnswer(
   return updated;
 }
 
-export function resetDemoData(): QuestionSubmission[] {
+export function addMessageToStoredQuestion(
+  id: string,
+  message: ConversationMessage,
+  newStatus?: "New" | "In review" | "Answered"
+): QuestionSubmission[] {
+  const current = getStoredQuestions();
+  const updated = current.map((q) => {
+    if (q.id === id) {
+      const existingMessages = q.messages || [];
+      return {
+        ...q,
+        status: newStatus || q.status,
+        messages: [...existingMessages, message],
+      };
+    }
+    return q;
+  });
+
   if (typeof window !== "undefined") {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_QUESTIONS));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
   }
-  return INITIAL_QUESTIONS;
+  return updated;
+}
+
+export function clearStoredCache(): void {
+  if (typeof window !== "undefined") {
+    localStorage.removeItem(STORAGE_KEY);
+  }
 }
 
 export function exportQuestionsJSON(): string {
   const current = getStoredQuestions();
   return JSON.stringify(current, null, 2);
 }
-

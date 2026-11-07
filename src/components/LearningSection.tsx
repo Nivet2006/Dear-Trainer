@@ -4,9 +4,15 @@ import React, { useState } from "react";
 import { LEARNING_MODULES, LearningModule } from "../data/knowledge";
 import { Clock, Copy, Check, X } from "lucide-react";
 
-export const LearningSection: React.FC = () => {
+interface LearningSectionProps {
+  modules?: LearningModule[];
+}
+
+export const LearningSection: React.FC<LearningSectionProps> = ({ modules }) => {
   const [selectedModule, setSelectedModule] = useState<LearningModule | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const displayModules = modules && modules.length > 0 ? modules : LEARNING_MODULES;
 
   const handleCopyFramework = (mod: LearningModule) => {
     const textToCopy = `${mod.title} (${mod.category})\n\nSummary: ${mod.summary}\n\nKey Steps:\n${mod.steps
@@ -30,7 +36,7 @@ export const LearningSection: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {LEARNING_MODULES.map((module) => (
+        {displayModules.map((module) => (
           <div
             key={module.id}
             className="bg-white rounded-2xl border border-brand-line p-6 flex flex-col justify-between hover:shadow-md hover:border-brand-primary transition-all group"

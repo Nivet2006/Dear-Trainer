@@ -6,6 +6,7 @@ import {
   Compass,
   BookOpen,
   ShieldCheck,
+  LayoutDashboard,
   Menu,
   X,
   LogOut,
@@ -25,7 +26,7 @@ export const Header: React.FC<HeaderProps> = ({
   newQuestionsCount,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const { user, isSigningIn, signInWithGoogle, logOut } = useAuth();
+  const { user, isSigningIn, isTrainer, signInWithGoogle, logOut } = useAuth();
 
   const navItems = [
     { id: "home", label: "Home", icon: Compass },
@@ -76,25 +77,46 @@ export const Header: React.FC<HeaderProps> = ({
             );
           })}
 
-          <div className="h-4 w-px bg-brand-line mx-1" />
+          {/* Trainer Dashboard Switcher (Authorized Trainers Only) */}
+          {isTrainer && (
+            <>
+              <div className="h-4 w-px bg-brand-line mx-1" />
+              <button
+                onClick={() => setActivePanel("admin")}
+                className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 border ${
+                  activePanel === "admin"
+                    ? "bg-brand-primary text-white border-brand-primary shadow-sm"
+                    : "border-brand-line text-brand-primary bg-white hover:bg-brand-secondary/40"
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-brand-accent" />
+                <span>Trainer View</span>
+                {newQuestionsCount > 0 && (
+                  <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-brand-accent text-slate-900 font-extrabold">
+                    {newQuestionsCount}
+                  </span>
+                )}
+              </button>
+            </>
+          )}
 
-          {/* Trainer Dashboard Switcher */}
-          <button
-            onClick={() => setActivePanel("admin")}
-            className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 border ${
-              activePanel === "admin"
-                ? "bg-brand-primary text-white border-brand-primary shadow-sm"
-                : "border-brand-line text-brand-primary bg-white hover:bg-brand-secondary/40"
-            }`}
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-brand-accent" />
-            <span>Trainer View</span>
-            {newQuestionsCount > 0 && (
-              <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-brand-accent text-slate-900 font-extrabold">
-                {newQuestionsCount}
-              </span>
-            )}
-          </button>
+          {/* Student Dashboard Switcher (Logged-in Non-Trainers) */}
+          {user && !isTrainer && (
+            <>
+              <div className="h-4 w-px bg-brand-line mx-1" />
+              <button
+                onClick={() => setActivePanel("student-dashboard")}
+                className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 border ${
+                  activePanel === "student-dashboard"
+                    ? "bg-brand-primary text-white border-brand-primary shadow-sm"
+                    : "border-brand-line text-brand-ink bg-white hover:bg-brand-secondary/40"
+                }`}
+              >
+                <LayoutDashboard className="w-3.5 h-3.5 text-brand-accent" />
+                <span>My Dashboard</span>
+              </button>
+            </>
+          )}
 
           <div className="h-4 w-px bg-brand-line mx-1" />
 
@@ -176,18 +198,35 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           )}
 
-          <button
-            onClick={() => setActivePanel("admin")}
-            className="p-2 rounded-lg bg-white border border-brand-line text-brand-primary relative"
-            title="Trainer Dashboard"
-          >
-            <ShieldCheck className="w-4 h-4 text-brand-accent" />
-            {newQuestionsCount > 0 && (
-              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-brand-accent text-slate-900 text-[9px] font-black flex items-center justify-center">
-                {newQuestionsCount}
-              </span>
-            )}
-          </button>
+          {/* Mobile Student Dashboard Button */}
+          {user && !isTrainer && (
+            <button
+              onClick={() => setActivePanel("student-dashboard")}
+              className={`p-2 rounded-lg border text-xs font-bold flex items-center gap-1 ${
+                activePanel === "student-dashboard"
+                  ? "bg-brand-primary text-white border-brand-primary"
+                  : "bg-white border-brand-line text-brand-ink"
+              }`}
+              title="My Dashboard"
+            >
+              <LayoutDashboard className="w-4 h-4 text-brand-accent" />
+            </button>
+          )}
+
+          {isTrainer && (
+            <button
+              onClick={() => setActivePanel("admin")}
+              className="p-2 rounded-lg bg-white border border-brand-line text-brand-primary relative"
+              title="Trainer Dashboard"
+            >
+              <ShieldCheck className="w-4 h-4 text-brand-accent" />
+              {newQuestionsCount > 0 && (
+                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-brand-accent text-slate-900 text-[9px] font-black flex items-center justify-center">
+                  {newQuestionsCount}
+                </span>
+              )}
+            </button>
+          )}
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             className="p-2 rounded-lg bg-white border border-brand-line text-brand-ink"
@@ -229,25 +268,49 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             );
           })}
-          <div className="pt-2">
-            <button
-              onClick={() => {
-                setActivePanel("admin");
-                setMobileMenuOpen(false);
-              }}
-              className="w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-bold flex items-center justify-between bg-brand-primary text-white"
-            >
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-brand-accent" />
-                <span>Trainer Dashboard</span>
-              </div>
-              {newQuestionsCount > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-xs bg-brand-accent text-slate-900 font-extrabold">
-                  {newQuestionsCount} New
-                </span>
-              )}
-            </button>
-          </div>
+          {/* Mobile Student Dashboard Drawer Button */}
+          {user && !isTrainer && (
+            <div className="pt-2">
+              <button
+                onClick={() => {
+                  setActivePanel("student-dashboard");
+                  setMobileMenuOpen(false);
+                }}
+                className={`w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-bold flex items-center justify-between ${
+                  activePanel === "student-dashboard"
+                    ? "bg-brand-primary text-white"
+                    : "bg-brand-secondary text-brand-primary"
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <LayoutDashboard className="w-4 h-4 text-brand-accent" />
+                  <span>My Student Dashboard</span>
+                </div>
+              </button>
+            </div>
+          )}
+
+          {isTrainer && (
+            <div className="pt-2">
+              <button
+                onClick={() => {
+                  setActivePanel("admin");
+                  setMobileMenuOpen(false);
+                }}
+                className="w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-bold flex items-center justify-between bg-brand-primary text-white"
+              >
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-brand-accent" />
+                  <span>Trainer Dashboard</span>
+                </div>
+                {newQuestionsCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-xs bg-brand-accent text-slate-900 font-extrabold">
+                    {newQuestionsCount} New
+                  </span>
+                )}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </header>

@@ -8,11 +8,14 @@ import {
   signOut,
 } from "firebase/auth";
 import { auth, googleProvider } from "../lib/firebase";
+import { isAuthorizedTrainer } from "../config/admins";
+import { subscribeToAdminEmails } from "../lib/firestore";
 
 interface AuthContextType {
   user: User | null;
   loading: boolean;
   isSigningIn: boolean;
+  isTrainer: boolean;
   signInWithGoogle: () => Promise<void>;
   logOut: () => Promise<void>;
 }
@@ -21,6 +24,7 @@ const AuthContext = createContext<AuthContextType>({
   user: null,
   loading: true,
   isSigningIn: false,
+  isTrainer: false,
   signInWithGoogle: async () => {},
   logOut: async () => {},
 });
@@ -29,15 +33,28 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [isSigningIn, setIsSigningIn] = useState(false);
+  const [adminEmails, setAdminEmails] = useState<string[]>(["onepercentclub.admin@gmail.com"]);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+    const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
       setLoading(false);
     });
 
-    return () => unsubscribe();
+    const unsubscribeAdmins = subscribeToAdminEmails((emails) => {
+      setAdminEmails(emails);
+    });
+
+    return () => {
+      unsubscribeAuth();
+      unsubscribeAdmins();
+    };
   }, []);
+
+  const normalizedUserEmail = user?.email?.trim().toLowerCase() || "";
+  const isTrainer =
+    isAuthorizedTrainer(normalizedUserEmail) ||
+    adminEmails.some((e) => e.trim().toLowerCase() === normalizedUserEmail);
 
   const signInWithGoogle = async () => {
     if (isSigningIn) return; // Prevent duplicate concurrent popups
@@ -77,7 +94,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, isSigningIn, signInWithGoogle, logOut }}>
+    <AuthContext.Provider value={{ user, loading, isSigningIn, isTrainer, signInWithGoogle, logOut }}>
       {children}
     </AuthContext.Provider>
   );

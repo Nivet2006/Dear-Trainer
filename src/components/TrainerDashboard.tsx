@@ -1,32 +1,43 @@
 "use client";
 
-import React, { useState } from "react";
-import { QuestionSubmission, DEPARTMENTS, TOPICS } from "../data/knowledge";
-import { updateQuestionStatusAndAnswer, resetDemoData, exportQuestionsJSON } from "../lib/storage";
-import { updateQuestionInFirestore } from "../lib/firestore";
+import React, { useState, useEffect } from "react";
+import { QuestionSubmission, DEPARTMENTS, TOPICS, TopicItem } from "../data/knowledge";
+import { updateQuestionStatusAndAnswer, exportQuestionsJSON } from "../lib/storage";
+import {
+  updateQuestionInFirestore,
+  subscribeToAdminEmails,
+  addAdminEmailToFirestore,
+  removeAdminEmailFromFirestore,
+} from "../lib/firestore";
 import { generateTrainerDraft } from "../lib/ai-engine";
 import {
   Search,
   Sparkles,
   Download,
-  RotateCcw,
   CheckCircle,
   Clock,
   Send,
   MessageSquare,
   X,
   User,
-  GraduationCap
+  GraduationCap,
+  ShieldCheck,
+  UserPlus,
+  Trash2,
 } from "lucide-react";
 
 interface TrainerDashboardProps {
   questions: QuestionSubmission[];
   onQuestionsChange: (updated: QuestionSubmission[]) => void;
+  topics?: TopicItem[];
+  departments?: string[];
 }
 
 export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
   questions,
   onQuestionsChange,
+  topics,
+  departments,
 }) => {
   const [selectedQuestion, setSelectedQuestion] = useState<QuestionSubmission | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -39,6 +50,22 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
   const [targetStatus, setTargetStatus] = useState<"New" | "In review" | "Answered">("In review");
   const [isSaving, setIsSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
+
+  // Dynamic Admin Email Management Modal
+  const [showAdminModal, setShowAdminModal] = useState(false);
+  const [adminEmails, setAdminEmails] = useState<string[]>([]);
+  const [newAdminEmail, setNewAdminEmail] = useState("");
+  const [isAddingAdmin, setIsAddingAdmin] = useState(false);
+
+  const activeTopics = topics && topics.length > 0 ? topics : TOPICS;
+  const activeDepartments = departments && departments.length > 0 ? departments : Array.from(DEPARTMENTS);
+
+  useEffect(() => {
+    const unsub = subscribeToAdminEmails((emails) => {
+      setAdminEmails(emails);
+    });
+    return () => unsub();
+  }, []);
 
   const newCount = questions.filter((q) => q.status === "New").length;
   const inReviewCount = questions.filter((q) => q.status === "In review").length;
@@ -86,12 +113,37 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
     showToast("Guidance response synced to Firebase & saved!");
   };
 
-  const handleResetDemo = () => {
-    if (confirm("Reset questions to default sample data?")) {
-      const reset = resetDemoData();
-      onQuestionsChange(reset);
-      setSelectedQuestion(null);
-      showToast("Demo questions restored.");
+  const handleAddAdminEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const emailToSave = newAdminEmail.trim().toLowerCase();
+    if (!emailToSave || !emailToSave.includes("@")) {
+      alert("Please enter a valid email address.");
+      return;
+    }
+    setIsAddingAdmin(true);
+    try {
+      await addAdminEmailToFirestore(emailToSave);
+      setNewAdminEmail("");
+      showToast(`Added ${emailToSave} to authorized trainers!`);
+    } catch (err) {
+      alert("Failed to add trainer email: " + (err as Error).message);
+    } finally {
+      setIsAddingAdmin(false);
+    }
+  };
+
+  const handleRemoveAdminEmail = async (email: string) => {
+    if (email === "onepercentclub.admin@gmail.com") {
+      alert("The primary admin email cannot be removed.");
+      return;
+    }
+    if (confirm(`Remove ${email} from authorized trainers?`)) {
+      try {
+        await removeAdminEmailFromFirestore(email);
+        showToast(`Removed ${email} from authorized trainers.`);
+      } catch (err) {
+        alert("Failed to remove email: " + (err as Error).message);
+      }
     }
   };
 
@@ -143,11 +195,21 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
             </span>
           </div>
           <p className="text-brand-muted text-sm mt-1">
-            Review student soft-skills doubts, draft personalized drills, and manage response queues.
+            Review live student soft-skills doubts, draft personalized drills, and manage response queues.
           </p>
         </div>
 
         <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setShowAdminModal(true)}
+            className="px-3.5 py-2 rounded-xl border border-brand-line bg-white hover:bg-brand-surfaceSoft text-brand-ink font-bold text-xs flex items-center gap-1.5 transition-all shadow-sm"
+            title="Manage authorized trainer emails"
+          >
+            <UserPlus className="w-3.5 h-3.5 text-brand-primary" />
+            <span>Manage Trainers ({adminEmails.length})</span>
+          </button>
+
           <button
             type="button"
             onClick={handleExportJSON}
@@ -156,16 +218,6 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
           >
             <Download className="w-3.5 h-3.5 text-brand-muted" />
             <span>Export JSON</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleResetDemo}
-            className="px-3.5 py-2 rounded-xl border border-brand-line bg-white hover:bg-brand-surfaceSoft text-brand-muted hover:text-brand-ink font-bold text-xs flex items-center gap-1.5 transition-all shadow-sm"
-            title="Reset sample data"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reset Demo</span>
           </button>
         </div>
       </div>
@@ -233,7 +285,7 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
           className="px-3 py-2 rounded-xl border border-brand-line text-xs bg-white text-brand-ink outline-none"
         >
           <option value="All">All Departments</option>
-          {DEPARTMENTS.map((d) => (
+          {activeDepartments.map((d) => (
             <option key={d} value={d}>
               {d}
             </option>
@@ -247,7 +299,7 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
           className="px-3 py-2 rounded-xl border border-brand-line text-xs bg-white text-brand-ink outline-none"
         >
           <option value="All">All Topics</option>
-          {TOPICS.map((t) => (
+          {activeTopics.map((t) => (
             <option key={t.id} value={t.name}>
               {t.name}
             </option>
@@ -270,18 +322,11 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
       {/* Questions List */}
       <div className="space-y-3">
         {filteredQuestions.length === 0 ? (
-          <div className="p-12 text-center bg-white rounded-2xl border border-brand-line text-brand-muted text-sm space-y-2">
-            <p className="font-bold">No questions found matching your filter criteria.</p>
-            <button
-              onClick={() => {
-                setSearchQuery("");
-                setSelectedDept("All");
-                setSelectedStatus("All");
-              }}
-              className="text-xs text-brand-primary font-bold underline"
-            >
-              Reset filters
-            </button>
+          <div className="p-12 text-center bg-white rounded-3xl border border-brand-line text-brand-muted text-sm space-y-2">
+            <p className="font-bold text-brand-ink">No questions in the database matching your filters.</p>
+            <p className="text-xs text-brand-muted">
+              Live submissions from students will appear here in real time.
+            </p>
           </div>
         ) : (
           filteredQuestions.map((q) => {
@@ -348,7 +393,7 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
                 <div className="flex items-center justify-between text-[11px] text-brand-muted pt-1 border-t border-brand-line/50">
                   <span>Contact: {q.collegeEmail}</span>
                   <span className="font-bold text-brand-primary group-hover:underline">
-                    {q.trainerAnswer ? "Edit Response →" : "Provide Guidance →"}
+                    {q.trainerAnswer ? "Edit Response / Follow-up →" : "Provide Guidance →"}
                   </span>
                 </div>
               </div>
@@ -401,6 +446,31 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
                 {selectedQuestion.question}
               </div>
             </div>
+
+            {/* Conversation Messages Thread if student asked follow-ups */}
+            {selectedQuestion.messages && selectedQuestion.messages.length > 0 && (
+              <div className="space-y-2">
+                <h4 className="text-xs font-black uppercase tracking-wider text-brand-ink flex items-center gap-1.5">
+                  <MessageSquare className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Follow-Up Conversation ({selectedQuestion.messages.length})</span>
+                </h4>
+                <div className="p-4 rounded-xl bg-brand-surfaceSoft border border-brand-line space-y-2.5 max-h-48 overflow-y-auto">
+                  {selectedQuestion.messages.map((m) => (
+                    <div key={m.id} className="text-xs space-y-0.5">
+                      <div className="font-bold text-brand-primary flex items-center justify-between text-[11px]">
+                        <span>{m.senderName} ({m.sender}):</span>
+                        <span className="text-brand-muted font-normal">
+                          {new Date(m.sentAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                        </span>
+                      </div>
+                      <p className="text-brand-ink leading-relaxed bg-white p-2.5 rounded-lg border border-brand-line/60">
+                        {m.text}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* AI Co-Pilot Banner & Trigger */}
             <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200/80 space-y-2">
@@ -468,9 +538,109 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
                   className="px-5 py-2.5 rounded-xl bg-brand-primary text-white font-extrabold text-xs flex items-center gap-2 hover:bg-brand-primary/90 transition-all shadow-sm"
                 >
                   <Send className="w-3.5 h-3.5 text-brand-accent" />
-                  <span>{isSaving ? "Saving..." : "Save & Update Status"}</span>
+                  <span>{isSaving ? "Saving..." : "Save & Sync to Firebase"}</span>
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Email Management Modal */}
+      {showAdminModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-brand-line relative max-h-[90vh] overflow-y-auto space-y-5">
+            <button
+              onClick={() => setShowAdminModal(false)}
+              className="absolute top-5 right-5 p-2 rounded-full hover:bg-brand-surfaceSoft text-brand-muted"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <ShieldCheck className="w-5 h-5 text-brand-accent" />
+                <h3 className="text-lg font-black text-brand-ink">
+                  Authorized Trainer Access
+                </h3>
+              </div>
+              <p className="text-xs text-brand-muted leading-relaxed">
+                Users logged in with these email addresses automatically see the <strong>Trainer Dashboard</strong> and can answer student queries. Changes sync instantly to Firestore.
+              </p>
+            </div>
+
+            {/* Add Trainer Form */}
+            <form onSubmit={handleAddAdminEmail} className="space-y-2">
+              <label className="text-xs font-bold text-brand-ink block">
+                Authorize New Trainer Email
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="email"
+                  required
+                  value={newAdminEmail}
+                  onChange={(e) => setNewAdminEmail(e.target.value)}
+                  placeholder="e.g. mentor@gcem.edu.in"
+                  className="flex-1 px-4 py-2.5 rounded-xl border border-brand-line text-xs sm:text-sm focus:border-brand-primary outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={isAddingAdmin || !newAdminEmail.trim()}
+                  className="px-4 py-2.5 rounded-xl bg-brand-primary text-white font-bold text-xs flex items-center gap-1.5 hover:bg-brand-primary/90 transition-all disabled:opacity-50"
+                >
+                  <UserPlus className="w-3.5 h-3.5 text-brand-accent" />
+                  <span>{isAddingAdmin ? "Adding..." : "Authorize"}</span>
+                </button>
+              </div>
+            </form>
+
+            {/* List of current authorized emails */}
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-brand-muted uppercase tracking-wider block">
+                Currently Authorized ({adminEmails.length})
+              </label>
+              <div className="divide-y divide-brand-line border border-brand-line rounded-2xl max-h-56 overflow-y-auto bg-brand-surfaceSoft/40">
+                {adminEmails.map((email) => {
+                  const isPrimary = email === "onepercentclub.admin@gmail.com";
+                  return (
+                    <div
+                      key={email}
+                      className="p-3 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="flex items-center gap-2 truncate">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                        <span className="font-bold text-brand-ink truncate">{email}</span>
+                        {isPrimary && (
+                          <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-brand-secondary text-brand-primary">
+                            Primary
+                          </span>
+                        )}
+                      </div>
+
+                      {!isPrimary && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveAdminEmail(email)}
+                          className="text-brand-muted hover:text-brand-danger p-1 transition-colors"
+                          title="Revoke trainer access"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-brand-line flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowAdminModal(false)}
+                className="px-5 py-2 rounded-xl bg-brand-primary text-white text-xs font-bold"
+              >
+                Done
+              </button>
             </div>
           </div>
         </div>

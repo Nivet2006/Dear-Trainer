@@ -7,14 +7,37 @@ import { TopicsSection } from "../components/TopicsSection";
 import { AskSection } from "../components/AskSection";
 import { LearningSection } from "../components/LearningSection";
 import { TrainerDashboard } from "../components/TrainerDashboard";
+import { StudentDashboard } from "../components/StudentDashboard";
 import { Footer } from "../components/Footer";
-import { QuestionSubmission } from "../data/knowledge";
+import {
+  QuestionSubmission,
+  TopicItem,
+  LearningModule,
+  DEFAULT_TOPICS,
+  DEFAULT_LEARNING_MODULES,
+  DEFAULT_DEPARTMENTS,
+  DEFAULT_SEMESTERS,
+} from "../data/knowledge";
 import { getStoredQuestions } from "../lib/storage";
-import { subscribeToQuestions } from "../lib/firestore";
+import {
+  subscribeToQuestions,
+  subscribeToTopics,
+  subscribeToLearningModules,
+  subscribeToAcademicMeta,
+} from "../lib/firestore";
+import { useAuth } from "../context/AuthContext";
+import { ShieldAlert } from "lucide-react";
 
 export default function HomePage() {
+  const { isTrainer } = useAuth();
   const [activePanel, setActivePanel] = useState<string>("home");
   const [questions, setQuestions] = useState<QuestionSubmission[]>([]);
+  const [topics, setTopics] = useState<TopicItem[]>(DEFAULT_TOPICS);
+  const [modules, setModules] = useState<LearningModule[]>(DEFAULT_LEARNING_MODULES);
+  const [academicMeta, setAcademicMeta] = useState<{ departments: string[]; semesters: string[] }>({
+    departments: Array.from(DEFAULT_DEPARTMENTS),
+    semesters: Array.from(DEFAULT_SEMESTERS),
+  });
   const [selectedTopicForAsk, setSelectedTopicForAsk] = useState<string>("");
 
   useEffect(() => {
@@ -23,13 +46,34 @@ export default function HomePage() {
     setQuestions(loaded);
 
     // Live subscription to Firebase Firestore
-    const unsubscribe = subscribeToQuestions((firestoreQuestions) => {
-      if (firestoreQuestions && firestoreQuestions.length > 0) {
-        setQuestions(firestoreQuestions);
+    const unsubQuestions = subscribeToQuestions((firestoreQuestions) => {
+      setQuestions(firestoreQuestions || []);
+    });
+
+    const unsubTopics = subscribeToTopics((firestoreTopics) => {
+      if (firestoreTopics && firestoreTopics.length > 0) {
+        setTopics(firestoreTopics);
       }
     });
 
-    return () => unsubscribe();
+    const unsubModules = subscribeToLearningModules((firestoreModules) => {
+      if (firestoreModules && firestoreModules.length > 0) {
+        setModules(firestoreModules);
+      }
+    });
+
+    const unsubAcademic = subscribeToAcademicMeta((meta) => {
+      if (meta && meta.departments && meta.semesters) {
+        setAcademicMeta(meta);
+      }
+    });
+
+    return () => {
+      unsubQuestions();
+      unsubTopics();
+      unsubModules();
+      unsubAcademic();
+    };
   }, []);
 
   const handleTopicSelect = (topicName: string) => {
@@ -74,6 +118,7 @@ export default function HomePage() {
 
             {/* Featured Improvement Areas */}
             <TopicsSection
+              topics={topics}
               onSelectTopic={handleTopicSelect}
               featuredOnly={true}
             />
@@ -136,6 +181,9 @@ export default function HomePage() {
             <AskSection
               initialTopic={selectedTopicForAsk}
               onSubmitted={handleQuestionSubmitted}
+              topics={topics}
+              departments={academicMeta.departments}
+              semesters={academicMeta.semesters}
             />
           </div>
         )}
@@ -143,24 +191,64 @@ export default function HomePage() {
         {/* PANEL: TOPICS */}
         {activePanel === "topics" && (
           <div className="animate-fadeIn">
-            <TopicsSection onSelectTopic={handleTopicSelect} />
+            <TopicsSection
+              topics={topics}
+              onSelectTopic={handleTopicSelect}
+            />
           </div>
         )}
 
         {/* PANEL: LEARN */}
         {activePanel === "learn" && (
           <div className="animate-fadeIn">
-            <LearningSection />
+            <LearningSection modules={modules} />
+          </div>
+        )}
+
+        {/* PANEL: STUDENT DASHBOARD */}
+        {activePanel === "student-dashboard" && (
+          <div className="animate-fadeIn">
+            <StudentDashboard
+              questions={questions}
+              onQuestionsChange={(updated) => setQuestions(updated)}
+              onNavigateToAsk={() => {
+                setSelectedTopicForAsk("");
+                setActivePanel("ask");
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+            />
           </div>
         )}
 
         {/* PANEL: ADMIN / TRAINER DASHBOARD */}
         {activePanel === "admin" && (
           <div className="animate-fadeIn">
-            <TrainerDashboard
-              questions={questions}
-              onQuestionsChange={(updated) => setQuestions(updated)}
-            />
+            {isTrainer ? (
+              <TrainerDashboard
+                questions={questions}
+                onQuestionsChange={(updated) => setQuestions(updated)}
+                topics={topics}
+                departments={academicMeta.departments}
+              />
+            ) : (
+              <div className="bg-white p-8 sm:p-12 rounded-3xl border border-brand-line text-center max-w-lg mx-auto space-y-4 shadow-sm my-12">
+                <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center mx-auto">
+                  <ShieldAlert className="w-6 h-6" />
+                </div>
+                <h3 className="text-xl font-black text-brand-ink">Trainer Authorization Required</h3>
+                <p className="text-xs sm:text-sm text-brand-muted leading-relaxed">
+                  The Trainer Dashboard is strictly reserved for verified GCEM soft-skills trainers. Please sign in using your authorized trainer Google account (<code className="bg-brand-surfaceSoft px-2 py-0.5 rounded text-brand-ink font-mono text-[11px]">onepercentclub.admin@gmail.com</code>).
+                </p>
+                <div className="pt-2">
+                  <button
+                    onClick={() => setActivePanel("home")}
+                    className="px-5 py-2.5 rounded-xl bg-brand-primary text-white text-xs font-bold hover:bg-brand-primary/90 transition-all"
+                  >
+                    Return to Home
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </main>
