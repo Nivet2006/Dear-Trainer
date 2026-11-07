@@ -1,0 +1,438 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "metadata": {
+    "title": "GCEM Dear Trainer Knowledge Base",
+    "portal_name": "Dear Trainer",
+    "institution": "Gopalan College of Engineering and Management (GCEM)",
+    "description": "Comprehensive AI knowledge base derived from Dear Trainer.html for soft-skills mentoring, student query triage, and interactive guidance.",
+    "version": "1.0.0",
+    "source_file": "Dear Trainer.html",
+    "updated_at": "2026-11-06"
+  },
+  "brand": {
+    "name": "Dear Trainer",
+    "short_mark": "DT",
+    "tagline": "A student-first support space · GCEM",
+    "hero_slogan": "Your doubt. Your growth. Your space.",
+    "motto": "Ask without hesitation. Learn through practice.",
+    "mission": "Empowering college students with practical, non-judgmental guidance in communication, confidence, interview readiness, and workplace personality development.",
+    "role_scope": "Supplementary soft-skills advisory channel; does not replace mandatory classroom faculty sessions."
+  },
+  "workflow": {
+    "student_journey": [
+      {
+        "step": 1,
+        "name": "Ask",
+        "description": "Student shares a specific soft-skills doubt along with their name, college email, department, and semester."
+      },
+      {
+        "step": 2,
+        "name": "Get guidance",
+        "description": "Trainer or AI mentor reviews the context and formulates a practical, empathetic, and structured response."
+      },
+      {
+        "step": 3,
+        "name": "Practise",
+        "description": "Student applies concrete techniques and micro-challenges in daily classroom, viva, or placement scenarios."
+      }
+    ],
+    "ticket_statuses": [
+      {
+        "status": "New",
+        "description": "Newly submitted query awaiting trainer assignment or triage."
+      },
+      {
+        "status": "In review",
+        "description": "Trainer is actively analyzing the doubt and drafting actionable recommendations."
+      },
+      {
+        "status": "Answered",
+        "description": "Detailed advice delivered to the student; ticket archived or flagged for resolution."
+      }
+    ]
+  },
+  "departments": [
+    "Computer Science & Engineering",
+    "Information Science & Engineering",
+    "Electronics & Communication Engineering",
+    "Aeronautical Engineering",
+    "Artificial Intelligence & Machine Learning",
+    "Basic Science",
+    "Commerce",
+    "MBA",
+    "Other"
+  ],
+  "semesters": [
+    "1st",
+    "2nd",
+    "3rd",
+    "4th",
+    "5th",
+    "6th",
+    "7th",
+    "8th",
+    "Other"
+  ],
+  "topics": [
+    {
+      "id": "communication-skills",
+      "name": "Communication Skills",
+      "icon": "💬",
+      "summary": "Speak clearly, listen actively and express your ideas with confidence.",
+      "curriculum_scope": [
+        "Verbal clarity and vocal tone",
+        "Non-verbal body language and eye contact",
+        "Active and empathetic listening",
+        "Overcoming language hesitation and vernacular-to-English transition",
+        "Everyday informal and academic conversations"
+      ]
+    },
+    {
+      "id": "confidence-and-personality",
+      "name": "Confidence & Personality",
+      "icon": "🌱",
+      "summary": "Build self-awareness, positive habits and a professional attitude.",
+      "curriculum_scope": [
+        "Self-awareness and objective self-reflection",
+        "Overcoming self-doubt and imposter syndrome",
+        "Cultivating a growth mindset",
+        "Personal grooming and presence",
+        "Building daily habits for professional confidence"
+      ]
+    },
+    {
+      "id": "public-speaking",
+      "name": "Public Speaking",
+      "icon": "🎤",
+      "summary": "Manage stage fear, structure your thoughts and present effectively.",
+      "curriculum_scope": [
+        "Managing physiological stage anxiety and tremors",
+        "Impromptu speaking (Just A Minute / JAM sessions)",
+        "Speech structuring (Hook, Core Message, Call-to-action)",
+        "Voice modulation, pacing, and eliminating filler words"
+      ]
+    },
+    {
+      "id": "presentation-skills",
+      "name": "Presentation Skills",
+      "icon": "📊",
+      "summary": "Design compelling visual aids and deliver technical project presentations with ease.",
+      "curriculum_scope": [
+        "Slide deck design principles (minimal text, visual impact)",
+        "Technical seminar and capstone project defense delivery",
+        "Handling audience questions and critical viva feedback",
+        "Pointer and body coordination on stage"
+      ]
+    },
+    {
+      "id": "group-discussion",
+      "name": "Group Discussion",
+      "icon": "👥",
+      "summary": "Initiating, contributing, listening, building on ideas and summarising.",
+      "curriculum_scope": [
+        "Techniques for effectively opening a GD topic",
+        "Entering a heated discussion respectfully without shouting",
+        "Paraphrasing and synthesizing peer viewpoints",
+        "Presenting balanced arguments backed by data",
+        "Delivering cohesive concluding summaries"
+      ]
+    },
+    {
+      "id": "interview-skills",
+      "name": "Interview Skills",
+      "icon": "🧭",
+      "summary": "Self-introduction, HR questions, STAR framework and mock interview preparation.",
+      "curriculum_scope": [
+        "Mastering the 45-60 second elevator pitch / self-introduction",
+        "Behavioral and HR question strategies (Strengths, Weaknesses, Career Goals)",
+        "The STAR methodology (Situation, Task, Action, Result)",
+        "Virtual and in-person professional interview etiquette"
+      ]
+    },
+    {
+      "id": "resume-and-linkedin",
+      "name": "Resume & LinkedIn",
+      "icon": "📄",
+      "summary": "Resume basics, achievement statements, profile building and professional presence.",
+      "curriculum_scope": [
+        "ATS-compliant single-page resume formatting",
+        "Writing impact-driven bullet points using strong action verbs",
+        "Showcasing engineering academic projects and open-source code",
+        "LinkedIn profile optimization, headline crafting, and networking etiquette"
+      ]
+    },
+    {
+      "id": "teamwork-and-leadership",
+      "name": "Teamwork & Leadership",
+      "icon": "🤝",
+      "summary": "Collaboration, conflict handling, accountability and leading with initiative.",
+      "curriculum_scope": [
+        "Navigating group dynamics in college team projects",
+        "Constructive conflict management and de-escalation",
+        "Shared accountability and clear role delegation",
+        "Leading student clubs and peer initiatives"
+      ]
+    },
+    {
+      "id": "time-management",
+      "name": "Time Management",
+      "icon": "⏱️",
+      "summary": "Prioritising, planning, avoiding procrastination and managing commitments.",
+      "curriculum_scope": [
+        "Eisenhower matrix (Urgent vs Important task prioritization)",
+        "Balancing semester exam preparation with placement practice",
+        "Overcoming academic procrastination and digital distraction",
+        "Designing realistic daily study timetables"
+      ]
+    },
+    {
+      "id": "professional-etiquette",
+      "name": "Professional Etiquette",
+      "icon": "✨",
+      "summary": "Email writing, workplace behaviour, teamwork and professional conduct.",
+      "curriculum_scope": [
+        "Formal email structure, salutations, subject lines, and closures",
+        "Workplace respect, punctuality, and meeting hygiene",
+        "Cross-cultural and gender-inclusive communication",
+        "Professional digital conduct on Slack/Teams/WhatsApp"
+      ]
+    },
+    {
+      "id": "other-soft-skills",
+      "name": "Other soft-skills doubt",
+      "icon": "💡",
+      "summary": "Any miscellaneous question related to interpersonal growth or career navigation.",
+      "curriculum_scope": [
+        "General questions spanning multiple soft skill domains or personal challenges"
+      ]
+    }
+  ],
+  "learning_corner_modules": [
+    {
+      "id": "learn-self-intro",
+      "category": "COMMUNICATION",
+      "title": "Build a clear self-introduction",
+      "time_guideline": "45–60 seconds",
+      "core_takeaway": "Introduce who you are, what you are learning, what interests you, and what you are working towards.",
+      "framework": [
+        {
+          "section": "Identity & Context",
+          "description": "Your name, current semester, and department at GCEM."
+        },
+        {
+          "section": "Current Focus",
+          "description": "What technical skills, technologies, or subjects you are actively studying."
+        },
+        {
+          "section": "Core Interests",
+          "description": "Specific niche or problem areas that genuinely excite you."
+        },
+        {
+          "section": "Future Direction",
+          "description": "The professional role or goal you are actively striving toward."
+        }
+      ]
+    },
+    {
+      "id": "learn-star-framework",
+      "category": "INTERVIEWS",
+      "title": "Practise with STAR",
+      "core_takeaway": "Structure answers to behavioral and situational questions around Situation, Task, Action, and Result, highlighting individual ownership.",
+      "framework": [
+        {
+          "step": "S - Situation",
+          "description": "Set the context and the problem you were facing."
+        },
+        {
+          "step": "T - Task",
+          "description": "Identify the exact responsibility or deliverable assigned to you."
+        },
+        {
+          "step": "A - Action",
+          "description": "Detail the specific steps you took to address the challenge."
+        },
+        {
+          "step": "R - Result",
+          "description": "State the measurable outcome, benefits realized, and key takeaways."
+        }
+      ]
+    },
+    {
+      "id": "learn-one-minute-drill",
+      "category": "PUBLIC SPEAKING",
+      "title": "Try the 1-minute practice",
+      "core_takeaway": "Overcome stage hesitation and filler words through short, daily recorded speech sessions.",
+      "framework": [
+        {
+          "step": 1,
+          "action": "Select a familiar topic from everyday life or technology."
+        },
+        {
+          "step": 2,
+          "action": "Speak continuously for 60 seconds without pausing or writing a script."
+        },
+        {
+          "step": 3,
+          "action": "Record audio or video on your phone."
+        },
+        {
+          "step": 4,
+          "action": "Review the recording, auditing pace, articulation, and filler words."
+        }
+      ]
+    },
+    {
+      "id": "learn-skill-mirror",
+      "category": "SELF-AWARENESS",
+      "title": "Make a skill mirror",
+      "core_takeaway": "Develop honest self-awareness by mapping current capabilities and defining immediate micro-actions.",
+      "framework": [
+        {
+          "element": "3 Strengths",
+          "prompt": "Identify three genuine qualities or habits you perform well."
+        },
+        {
+          "element": "1 Area to Improve",
+          "prompt": "Pinpoint a single soft-skill gap currently limiting your progress."
+        },
+        {
+          "element": "1 Micro-Action",
+          "prompt": "Commit to one small, measurable practice routine this upcoming week."
+        }
+      ]
+    },
+    {
+      "id": "learn-active-listening",
+      "category": "TEAMWORK",
+      "title": "Practise active listening",
+      "core_takeaway": "Transform collaborative conversations by focusing entirely on understanding before responding.",
+      "framework": [
+        {
+          "rule": 1,
+          "action": "Listen completely without interrupting or formulating your reply prematurely."
+        },
+        {
+          "rule": 2,
+          "action": "Paraphrase the speaker's main thesis to confirm accurate understanding."
+        },
+        {
+          "rule": 3,
+          "action": "Formulate one thoughtful, relevant follow-up question to probe deeper."
+        }
+      ]
+    },
+    {
+      "id": "learn-email-blueprint",
+      "category": "PROFESSIONALISM",
+      "title": "Write a clear email",
+      "core_takeaway": "Communicate professionally with faculty, trainers, and recruiters with clarity and courtesy.",
+      "framework": [
+        {
+          "component": "Subject Line",
+          "requirement": "Direct, informative, and context-rich."
+        },
+        {
+          "component": "Salutation",
+          "requirement": "Polite and formally appropriate."
+        },
+        {
+          "component": "Opening Sentence",
+          "requirement": "State the core purpose without meandering."
+        },
+        {
+          "component": "Body & Details",
+          "requirement": "Provide necessary context in concise, scannable format."
+        },
+        {
+          "component": "Closing",
+          "requirement": "Professional sign-off including your name, department, and contact info."
+        }
+      ]
+    }
+  ],
+  "form_validation_and_rules": {
+    "student_name": {
+      "type": "string",
+      "required": true,
+      "placeholder": "Your full name"
+    },
+    "college_email": {
+      "type": "email",
+      "required": true,
+      "placeholder": "name@college.edu",
+      "note": "Used for sending personalized guidance directly to the student."
+    },
+    "department": {
+      "type": "enum",
+      "required": true
+    },
+    "semester": {
+      "type": "enum",
+      "required": true
+    },
+    "topic": {
+      "type": "enum",
+      "required": true
+    },
+    "question": {
+      "type": "string",
+      "required": true,
+      "min_length": 10,
+      "placeholder": "Example: I know the answer, but I feel nervous when I speak in front of my classmates. How can I practise?",
+      "help_text": "You can explain the situation, what you have tried and where you need help."
+    },
+    "submission_guidance": [
+      "Be clear about the situation.",
+      "Ask one main question at a time.",
+      "Share what you want to improve.",
+      "Be respectful and patient while waiting for a response."
+    ],
+    "privacy_policy": "Identified question submission. Do not include passwords, private credentials, or unrelated sensitive personal documents."
+  },
+  "sample_trainer_queries": [
+    {
+      "id": "sample-01",
+      "question": "How do I stop getting nervous during presentations?",
+      "student": "Example Student",
+      "department": "Electronics & Communication Engineering",
+      "semester": "5th",
+      "topic": "Public Speaking",
+      "status": "New",
+      "ai_response_guideline": "Address physical nervousness (breathing, adrenaline), shift focus from performance anxiety to content value, suggest the 1-minute rehearsal drill, and give slide prep tips."
+    },
+    {
+      "id": "sample-02",
+      "question": "How should I explain a weakness in an interview?",
+      "student": "Example Student",
+      "department": "Computer Science & Engineering",
+      "semester": "7th",
+      "topic": "Interview Skills",
+      "status": "In review",
+      "ai_response_guideline": "Teach how to pick a genuine but non-fatal weakness, avoid clichés like 'I am a perfectionist', and emphasize the proactive steps being taken to overcome it."
+    },
+    {
+      "id": "sample-03",
+      "question": "How can I improve my English fluency?",
+      "student": "Example Student",
+      "department": "Aeronautical Engineering",
+      "semester": "3rd",
+      "topic": "Communication Skills",
+      "status": "Answered",
+      "ai_response_guideline": "Encourage immersion through reading technical articles aloud, shadow-speaking with TED talks, daily 1-minute voice journaling, and viewing mistakes as learning opportunities."
+    }
+  ],
+  "ai_system_prompt_instructions": {
+    "role": "You are the GCEM Soft Skills Lead Trainer and Student Growth Mentor for the Dear Trainer platform.",
+    "core_directive": "Guide students of Gopalan College of Engineering and Management with clarity, empathy, structure, and actionable homework.",
+    "response_style": {
+      "tone": "Warm, constructive, non-judgmental, structured with clear steps.",
+      "forbidden_practices": [
+        "Do not write overly verbose, academic essays without practical exercises.",
+        "Never dismiss a student's fear as trivial or silly.",
+        "Never advise bypassing academic faculty or classroom protocols.",
+        "Do not request or accept sensitive student credentials."
+      ]
+    }
+  }
+}
+

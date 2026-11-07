@@ -1,0 +1,86 @@
+"use client";
+
+import React, { createContext, useContext, useEffect, useState, ReactNode } from "react";
+import {
+  User,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+} from "firebase/auth";
+import { auth, googleProvider } from "../lib/firebase";
+
+interface AuthContextType {
+  user: User | null;
+  loading: boolean;
+  isSigningIn: boolean;
+  signInWithGoogle: () => Promise<void>;
+  logOut: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextType>({
+  user: null,
+  loading: true,
+  isSigningIn: false,
+  signInWithGoogle: async () => {},
+  logOut: async () => {},
+});
+
+export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [isSigningIn, setIsSigningIn] = useState(false);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+      setLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  const signInWithGoogle = async () => {
+    if (isSigningIn) return; // Prevent duplicate concurrent popups
+
+    setIsSigningIn(true);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (error) {
+      const err = error as { code?: string; message?: string };
+      
+      // Known benign user actions (closing popup, clicking again, or popup blocker)
+      const ignoredCodes = [
+        "auth/popup-closed-by-user",
+        "auth/cancelled-popup-request",
+        "auth/user-cancelled",
+      ];
+
+      if (err?.code && ignoredCodes.includes(err.code)) {
+        // Expected cancellation, do not crash the app
+        console.info("Firebase sign-in popup was closed or cancelled by the user.");
+      } else if (err?.code === "auth/popup-blocked") {
+        alert("The sign-in popup was blocked by your browser. Please allow popups for localhost / this site.");
+      } else {
+        console.error("Firebase Sign-In Error:", err?.code, err?.message);
+      }
+    } finally {
+      setIsSigningIn(false);
+    }
+  };
+
+  const logOut = async () => {
+    try {
+      await signOut(auth);
+    } catch (error) {
+      console.error("Firebase Sign-Out error:", error);
+    }
+  };
+
+  return (
+    <AuthContext.Provider value={{ user, loading, isSigningIn, signInWithGoogle, logOut }}>
+      {children}
+    </AuthContext.Provider>
+  );
+};
+
+export const useAuth = () => useContext(AuthContext);
