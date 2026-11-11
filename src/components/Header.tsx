@@ -17,13 +17,13 @@ import { useAuth } from "../context/AuthContext";
 interface HeaderProps {
   activePanel: string;
   setActivePanel: (panel: string) => void;
-  newQuestionsCount: number;
+  pendingQuestionsCount: number;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   activePanel,
   setActivePanel,
-  newQuestionsCount,
+  pendingQuestionsCount,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { user, isSigningIn, isTrainer, signInWithGoogle, logOut } = useAuth();
@@ -91,9 +91,9 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-brand-accent" />
                 <span>Trainer View</span>
-                {newQuestionsCount > 0 && (
+                {pendingQuestionsCount > 0 && (
                   <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-brand-accent text-slate-900 font-extrabold">
-                    {newQuestionsCount}
+                    {pendingQuestionsCount}
                   </span>
                 )}
               </button>
@@ -220,9 +220,9 @@ export const Header: React.FC<HeaderProps> = ({
               title="Trainer Dashboard"
             >
               <ShieldCheck className="w-4 h-4 text-brand-accent" />
-              {newQuestionsCount > 0 && (
+              {pendingQuestionsCount > 0 && (
                 <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-brand-accent text-slate-900 text-[9px] font-black flex items-center justify-center">
-                  {newQuestionsCount}
+                  {pendingQuestionsCount}
                 </span>
               )}
             </button>
@@ -303,9 +303,9 @@ export const Header: React.FC<HeaderProps> = ({
                   <ShieldCheck className="w-4 h-4 text-brand-accent" />
                   <span>Trainer Dashboard</span>
                 </div>
-                {newQuestionsCount > 0 && (
+                {pendingQuestionsCount > 0 && (
                   <span className="px-2 py-0.5 rounded-full text-xs bg-brand-accent text-slate-900 font-extrabold">
-                    {newQuestionsCount} New
+                    {pendingQuestionsCount} Pending
                   </span>
                 )}
               </button>

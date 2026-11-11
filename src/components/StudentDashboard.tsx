@@ -1,21 +1,18 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import { QuestionSubmission, ConversationMessage } from "../data/knowledge";
 import { addMessageToQuestionInFirestore } from "../lib/firestore";
 import { addMessageToStoredQuestion } from "../lib/storage";
 import { useAuth } from "../context/AuthContext";
+import { ConversationChatView } from "./ConversationChatView";
 import {
   CheckCircle,
   Clock,
-  Send,
   Sparkles,
   ArrowRight,
   MessageCircle,
-  X,
-  User,
   PlusCircle,
-  ShieldCheck,
   ChevronRight,
 } from "lucide-react";
 
@@ -32,9 +29,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 }) => {
   const { user } = useAuth();
   const [filterTab, setFilterTab] = useState<"all" | "active" | "closed">("all");
-  const [activeQuestion, setActiveQuestion] = useState<QuestionSubmission | null>(null);
-  const [followUpText, setFollowUpText] = useState("");
-  const [isSending, setIsSending] = useState(false);
+  const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState("");
 
   const showToast = (msg: string) => {
@@ -45,10 +40,19 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const userEmail = user?.email?.toLowerCase().trim() || "";
 
   // Filter queries belonging to this logged in student
-  const myQuestions = questions.filter((q) => {
-    if (!userEmail) return false;
-    return q.collegeEmail?.toLowerCase().trim() === userEmail;
-  });
+  const myQuestions = useMemo(
+    () =>
+      questions.filter((q) => {
+        if (!userEmail) return false;
+        return q.collegeEmail?.toLowerCase().trim() === userEmail;
+      }),
+    [questions, userEmail]
+  );
+
+  const activeQuestion = useMemo(
+    () => myQuestions.find((q) => q.id === activeQuestionId) || null,
+    [myQuestions, activeQuestionId]
+  );
 
   const activeQuestions = myQuestions.filter((q) => q.status === "New" || q.status === "In review");
   const closedQuestions = myQuestions.filter((q) => q.status === "Answered");
@@ -60,16 +64,14 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
       ? closedQuestions
       : myQuestions;
 
-  const handleSendFollowUp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeQuestion || !followUpText.trim()) return;
+  const handleSendFollowUp = async (text: string) => {
+    if (!activeQuestion) return;
 
-    setIsSending(true);
     const newMsg: ConversationMessage = {
       id: "msg_" + Date.now().toString(36),
       sender: "student",
       senderName: user?.displayName || activeQuestion.studentName || "Student",
-      text: followUpText.trim(),
+      text,
       sentAt: new Date().toISOString(),
     };
 
@@ -82,25 +84,27 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
       console.warn("Firestore message save warning:", err);
     }
 
-    const updatedList = addMessageToStoredQuestion(activeQuestion.id, newMsg, nextStatus);
-    onQuestionsChange(updatedList);
+    addMessageToStoredQuestion(activeQuestion.id, newMsg, nextStatus);
 
-    // Update active question state
-    const currentActive = updatedList.find((q) => q.id === activeQuestion.id);
-    if (currentActive) {
-      setActiveQuestion(currentActive);
-    }
-
-    setFollowUpText("");
-    setIsSending(false);
-    showToast("Follow-up sent to your trainer!");
+    onQuestionsChange(
+      questions.map((q) =>
+        q.id === activeQuestion.id
+          ? {
+              ...q,
+              status: nextStatus,
+              messages: [...(q.messages || []), newMsg],
+            }
+          : q
+      )
+    );
+    showToast("Message sent to your trainer!");
   };
 
   return (
     <div className="space-y-6">
       {/* Toast */}
       {toastMsg && (
-        <div className="fixed bottom-5 right-5 z-50 px-5 py-3 rounded-2xl bg-brand-primary text-white text-xs font-bold shadow-2xl flex items-center gap-2 animate-fadeIn border border-white/20">
+        <div className="fixed bottom-5 right-5 z-[60] px-5 py-3 rounded-2xl bg-brand-primary text-white text-xs font-bold shadow-2xl flex items-center gap-2 animate-fadeIn border border-white/20">
           <Sparkles className="w-4 h-4 text-brand-accent" />
           <span>{toastMsg}</span>
         </div>
@@ -260,7 +264,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
             return (
               <div
                 key={q.id}
-                onClick={() => setActiveQuestion(q)}
+                onClick={() => setActiveQuestionId(q.id)}
                 className="bg-white p-5 sm:p-6 rounded-2xl border border-brand-line hover:border-brand-primary hover:shadow-md transition-all cursor-pointer space-y-3 group"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -339,142 +343,16 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         )}
       </div>
 
-      {/* Interactive Communication & Thread Drawer */}
+      {/* Full-Screen Responsive Messaging / Chat View */}
       {activeQuestion && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-brand-line relative max-h-[92vh] flex flex-col">
-            {/* Close Button */}
-            <button
-              onClick={() => setActiveQuestion(null)}
-              className="absolute top-5 right-5 p-2 rounded-full hover:bg-brand-surfaceSoft text-brand-muted transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            {/* Modal Header */}
-            <div className="pb-4 border-b border-brand-line pr-8">
-              <div className="flex items-center gap-2 mb-1">
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-brand-secondary text-brand-primary">
-                  {activeQuestion.topic}
-                </span>
-                <span className="text-xs text-brand-muted">
-                  {activeQuestion.status === "Answered" ? (
-                    <span className="text-emerald-700 font-bold flex items-center gap-1">
-                      <CheckCircle className="w-3.5 h-3.5" /> Solved
-                    </span>
-                  ) : (
-                    <span className="text-amber-700 font-bold flex items-center gap-1">
-                      <Clock className="w-3.5 h-3.5" /> Active / In Review
-                    </span>
-                  )}
-                </span>
-              </div>
-              <h3 className="text-lg font-black text-brand-ink leading-tight">
-                Question & Trainer Conversation
-              </h3>
-            </div>
-
-            {/* Messages Thread (Scrollable) */}
-            <div className="flex-1 overflow-y-auto py-4 space-y-4 pr-1">
-              {/* Original Question Bubble */}
-              <div className="p-4 rounded-2xl bg-brand-surfaceSoft border border-brand-line space-y-2">
-                <div className="flex items-center justify-between text-xs text-brand-muted">
-                  <div className="flex items-center gap-1.5 font-bold text-brand-ink">
-                    <User className="w-3.5 h-3.5 text-brand-primary" />
-                    <span>You ({activeQuestion.studentName})</span>
-                  </div>
-                  <span>
-                    {new Date(activeQuestion.submittedAt).toLocaleTimeString([], {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </span>
-                </div>
-                <p className="text-xs sm:text-sm text-brand-ink leading-relaxed">
-                  {activeQuestion.question}
-                </p>
-              </div>
-
-              {/* Trainer Initial Answer */}
-              {activeQuestion.trainerAnswer && (
-                <div className="p-5 rounded-2xl bg-emerald-50/90 border border-emerald-200 text-emerald-950 space-y-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-1.5 font-black text-emerald-900">
-                      <ShieldCheck className="w-4 h-4 text-emerald-700" />
-                      <span>Soft Skills Trainer Guidance</span>
-                    </div>
-                    {activeQuestion.answeredAt && (
-                      <span className="text-emerald-800/80 text-[11px]">
-                        {new Date(activeQuestion.answeredAt).toLocaleDateString()}
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-xs sm:text-sm leading-relaxed whitespace-pre-line text-emerald-950">
-                    {activeQuestion.trainerAnswer}
-                  </div>
-                </div>
-              )}
-
-              {/* Follow-up Messages Thread */}
-              {activeQuestion.messages &&
-                activeQuestion.messages.map((msg) => {
-                  const isStudent = msg.sender === "student";
-                  return (
-                    <div
-                      key={msg.id}
-                      className={`flex flex-col ${isStudent ? "items-end" : "items-start"}`}
-                    >
-                      <div
-                        className={`p-4 rounded-2xl max-w-[85%] text-xs sm:text-sm space-y-1 ${
-                          isStudent
-                            ? "bg-brand-primary text-white rounded-br-sm"
-                            : "bg-white border border-brand-line text-brand-ink rounded-bl-sm shadow-sm"
-                        }`}
-                      >
-                        <div
-                          className={`text-[10px] font-bold ${
-                            isStudent ? "text-white/70" : "text-brand-muted"
-                          }`}
-                        >
-                          {msg.senderName} ·{" "}
-                          {new Date(msg.sentAt).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </div>
-                        <p className="leading-relaxed whitespace-pre-line">{msg.text}</p>
-                      </div>
-                    </div>
-                  );
-                })}
-            </div>
-
-            {/* Follow-up Input Bar */}
-            <form onSubmit={handleSendFollowUp} className="pt-3 border-t border-brand-line space-y-2">
-              <label className="text-[11px] font-bold text-brand-muted uppercase tracking-wider block">
-                Ask a follow-up or continue this conversation
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  required
-                  value={followUpText}
-                  onChange={(e) => setFollowUpText(e.target.value)}
-                  placeholder="Type your follow-up doubt or question to your trainer..."
-                  className="flex-1 px-4 py-2.5 rounded-xl border border-brand-line text-xs sm:text-sm focus:border-brand-primary outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={isSending || !followUpText.trim()}
-                  className="px-5 py-2.5 rounded-xl bg-brand-primary text-white font-bold text-xs sm:text-sm flex items-center gap-1.5 hover:bg-brand-primary/90 transition-all disabled:opacity-50"
-                >
-                  <Send className="w-3.5 h-3.5 text-brand-accent" />
-                  <span>{isSending ? "Sending..." : "Send"}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <ConversationChatView
+          viewerRole="student"
+          activeQuestion={activeQuestion}
+          threads={displayedQuestions.length > 0 ? displayedQuestions : myQuestions}
+          onSelectThread={(id) => setActiveQuestionId(id)}
+          onClose={() => setActiveQuestionId(null)}
+          onSendMessage={handleSendFollowUp}
+        />
       )}
     </div>
   );

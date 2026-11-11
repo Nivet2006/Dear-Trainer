@@ -1,55 +1,63 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { QuestionSubmission, DEPARTMENTS, TOPICS, TopicItem } from "../data/knowledge";
-import { updateQuestionStatusAndAnswer, exportQuestionsJSON } from "../lib/storage";
+import React, { useState, useEffect, useMemo } from "react";
+import { QuestionSubmission, ConversationMessage } from "../data/knowledge";
+import {
+  updateQuestionStatusAndAnswer,
+  addMessageToStoredQuestion,
+  exportQuestionsJSON,
+} from "../lib/storage";
 import {
   updateQuestionInFirestore,
+  addMessageToQuestionInFirestore,
   subscribeToAdminEmails,
   addAdminEmailToFirestore,
   removeAdminEmailFromFirestore,
 } from "../lib/firestore";
-import { generateTrainerDraft } from "../lib/ai-engine";
 import { PRIMARY_ADMIN_EMAIL } from "../config/admins";
+import { useAuth } from "../context/AuthContext";
+import { ConversationChatView } from "./ConversationChatView";
 import {
   Search,
   Sparkles,
   Download,
   CheckCircle,
   Clock,
-  Send,
-  MessageSquare,
   X,
-  User,
-  GraduationCap,
   ShieldCheck,
   UserPlus,
   Trash2,
 } from "lucide-react";
 
+function extractUniqueFieldValues(
+  questions: QuestionSubmission[],
+  getter: (q: QuestionSubmission) => string | undefined
+): string[] {
+  return Array.from(
+    new Set(
+      questions
+        .map((q) => getter(q)?.trim())
+        .filter((val): val is string => Boolean(val))
+    )
+  ).sort((a, b) => a.localeCompare(b));
+}
+
 interface TrainerDashboardProps {
   questions: QuestionSubmission[];
   onQuestionsChange: (updated: QuestionSubmission[]) => void;
-  topics?: TopicItem[];
-  departments?: string[];
 }
 
 export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
   questions,
   onQuestionsChange,
-  topics,
-  departments,
 }) => {
-  const [selectedQuestion, setSelectedQuestion] = useState<QuestionSubmission | null>(null);
+  const { user } = useAuth();
+  const [selectedQuestionId, setSelectedQuestionId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedDept, setSelectedDept] = useState("All");
   const [selectedTopic, setSelectedTopic] = useState("All");
   const [selectedStatus, setSelectedStatus] = useState("All");
 
-  // Draft response form state
-  const [responseDraft, setResponseDraft] = useState("");
-  const [targetStatus, setTargetStatus] = useState<"New" | "In review" | "Answered">("In review");
-  const [isSaving, setIsSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
 
   // Dynamic Admin Email Management Modal
@@ -58,8 +66,33 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
   const [newAdminEmail, setNewAdminEmail] = useState("");
   const [isAddingAdmin, setIsAddingAdmin] = useState(false);
 
-  const activeTopics = topics && topics.length > 0 ? topics : TOPICS;
-  const activeDepartments = departments && departments.length > 0 ? departments : Array.from(DEPARTMENTS);
+  const selectedQuestion = useMemo(
+    () => questions.find((q) => q.id === selectedQuestionId) || null,
+    [questions, selectedQuestionId]
+  );
+
+  // Dynamically extract unique departments & topics present in the questions list
+  const availableDepartments = useMemo(
+    () => extractUniqueFieldValues(questions, (q) => q.department),
+    [questions]
+  );
+
+  const availableTopics = useMemo(
+    () => extractUniqueFieldValues(questions, (q) => q.topic),
+    [questions]
+  );
+
+  useEffect(() => {
+    if (selectedDept !== "All" && !availableDepartments.includes(selectedDept)) {
+      setSelectedDept("All");
+    }
+  }, [availableDepartments, selectedDept]);
+
+  useEffect(() => {
+    if (selectedTopic !== "All" && !availableTopics.includes(selectedTopic)) {
+      setSelectedTopic("All");
+    }
+  }, [availableTopics, selectedTopic]);
 
   useEffect(() => {
     const unsub = subscribeToAdminEmails((emails) => {
@@ -78,40 +111,135 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
   };
 
   const handleOpenQuestion = (q: QuestionSubmission) => {
-    setSelectedQuestion(q);
-    setResponseDraft(q.trainerAnswer || "");
-    setTargetStatus(q.status === "New" ? "In review" : q.status);
+    setSelectedQuestionId(q.id);
   };
 
-  const handleGenerateAiCoPilot = () => {
+  const handleSendTrainerMessage = async (
+    text: string,
+    nextStatus?: "New" | "In review" | "Answered"
+  ) => {
     if (!selectedQuestion) return;
-    const draft = generateTrainerDraft(selectedQuestion);
-    setResponseDraft(draft);
-    showToast("✨ AI Trainer Draft generated using GCEM frameworks!");
+    const resolvedStatus = nextStatus || selectedQuestion.status;
+    const isFirstTrainerReply =
+      !selectedQuestion.trainerAnswer &&
+      (!selectedQuestion.messages || selectedQuestion.messages.length === 0);
+
+    if (isFirstTrainerReply) {
+      try {
+        await updateQuestionInFirestore(selectedQuestion.id, {
+          trainerAnswer: text,
+          status: resolvedStatus,
+        });
+      } catch (e) {
+        console.warn("Firestore update notice (local storage preserved):", e);
+      }
+
+      updateQuestionStatusAndAnswer(selectedQuestion.id, {
+        trainerAnswer: text,
+        status: resolvedStatus,
+      });
+
+      const nowIso = new Date().toISOString();
+      onQuestionsChange(
+        questions.map((q) =>
+          q.id === selectedQuestion.id
+            ? {
+                ...q,
+                trainerAnswer: text,
+                answeredAt: nowIso,
+                status: resolvedStatus,
+              }
+            : q
+        )
+      );
+      showToast("Guidance sent & synced to Firebase!");
+      return;
+    }
+
+    const newMsg: ConversationMessage = {
+      id: "msg_" + Date.now().toString(36),
+      sender: "trainer",
+      senderName: user?.displayName || "Soft Skills Trainer",
+      text,
+      sentAt: new Date().toISOString(),
+    };
+
+    try {
+      await addMessageToQuestionInFirestore(
+        selectedQuestion.id,
+        newMsg,
+        resolvedStatus
+      );
+    } catch (e) {
+      console.warn("Firestore message notice (local storage preserved):", e);
+    }
+
+    addMessageToStoredQuestion(selectedQuestion.id, newMsg, resolvedStatus);
+
+    onQuestionsChange(
+      questions.map((q) =>
+        q.id === selectedQuestion.id
+          ? {
+              ...q,
+              status: resolvedStatus,
+              messages: [...(q.messages || []), newMsg],
+            }
+          : q
+      )
+    );
+    showToast("Message sent to student!");
   };
 
-  const handleSaveResponse = async () => {
+  const handleStatusChange = async (
+    newStatus: "New" | "In review" | "Answered"
+  ) => {
     if (!selectedQuestion) return;
-    setIsSaving(true);
 
     try {
       await updateQuestionInFirestore(selectedQuestion.id, {
-        trainerAnswer: responseDraft.trim(),
-        status: targetStatus,
+        status: newStatus,
       });
     } catch (e) {
-      console.warn("Firestore update notice (local storage preserved):", e);
+      console.warn("Firestore status notice (local storage preserved):", e);
     }
 
-    const updated = updateQuestionStatusAndAnswer(selectedQuestion.id, {
-      trainerAnswer: responseDraft.trim(),
-      status: targetStatus,
+    updateQuestionStatusAndAnswer(selectedQuestion.id, { status: newStatus });
+
+    onQuestionsChange(
+      questions.map((q) =>
+        q.id === selectedQuestion.id ? { ...q, status: newStatus } : q
+      )
+    );
+    showToast(`Status updated to ${newStatus}.`);
+  };
+
+  const handleEditInitialAnswer = async (newText: string) => {
+    if (!selectedQuestion) return;
+
+    try {
+      await updateQuestionInFirestore(selectedQuestion.id, {
+        trainerAnswer: newText,
+      });
+    } catch (e) {
+      console.warn("Firestore edit notice (local storage preserved):", e);
+    }
+
+    updateQuestionStatusAndAnswer(selectedQuestion.id, {
+      trainerAnswer: newText,
     });
 
-    onQuestionsChange(updated);
-    setIsSaving(false);
-    setSelectedQuestion(null);
-    showToast("Guidance response synced to Firebase & saved!");
+    onQuestionsChange(
+      questions.map((q) =>
+        q.id === selectedQuestion.id
+          ? {
+              ...q,
+              trainerAnswer: newText,
+              answeredAt: q.answeredAt || new Date().toISOString(),
+            }
+          : q
+      )
+    );
+    showToast("Trainer guidance updated!");
   };
 
   const handleAddAdminEmail = async (e: React.FormEvent) => {
@@ -167,8 +295,8 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
       q.question.toLowerCase().includes(searchQuery.toLowerCase()) ||
       q.collegeEmail.toLowerCase().includes(searchQuery.toLowerCase());
 
-    const matchesDept = selectedDept === "All" || q.department === selectedDept;
-    const matchesTopic = selectedTopic === "All" || q.topic === selectedTopic;
+    const matchesDept = selectedDept === "All" || (q.department?.trim() || "") === selectedDept;
+    const matchesTopic = selectedTopic === "All" || (q.topic?.trim() || "") === selectedTopic;
     const matchesStatus = selectedStatus === "All" || q.status === selectedStatus;
 
     return matchesSearch && matchesDept && matchesTopic && matchesStatus;
@@ -178,7 +306,7 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
     <div className="space-y-6">
       {/* Toast */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-50 px-5 py-3 rounded-2xl bg-brand-primary text-white text-xs font-bold shadow-2xl flex items-center gap-2 animate-fadeIn border border-white/20">
+        <div className="fixed bottom-5 right-5 z-[60] px-5 py-3 rounded-2xl bg-brand-primary text-white text-xs font-bold shadow-2xl flex items-center gap-2 animate-fadeIn border border-white/20">
           <Sparkles className="w-4 h-4 text-brand-accent" />
           <span>{toastMessage}</span>
         </div>
@@ -187,14 +315,9 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
       {/* Header and Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-2xl sm:text-3xl font-black text-brand-ink tracking-tight">
-              Trainer Dashboard
-            </h2>
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-brand-secondary text-brand-primary">
-              GCEM Internal SaaS
-            </span>
-          </div>
+          <h2 className="text-2xl sm:text-3xl font-black text-brand-ink tracking-tight">
+            Trainer Dashboard
+          </h2>
           <p className="text-brand-muted text-sm mt-1">
             Review live student soft-skills doubts, draft personalized drills, and manage response queues.
           </p>
@@ -237,7 +360,7 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
         <div className="bg-white p-4 sm:p-5 rounded-2xl border border-brand-line shadow-sm">
           <div className="text-xs font-bold text-amber-700 uppercase tracking-wider mb-1 flex items-center gap-1">
             <span className="w-2 h-2 rounded-full bg-amber-500" />
-            <span>New Tickets</span>
+            <span>New</span>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-amber-600">
             {newCount}
@@ -286,9 +409,9 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
           className="px-3 py-2 rounded-xl border border-brand-line text-xs bg-white text-brand-ink outline-none"
         >
           <option value="All">All Departments</option>
-          {activeDepartments.map((d) => (
-            <option key={d} value={d}>
-              {d}
+          {availableDepartments.map((deptName) => (
+            <option key={deptName} value={deptName}>
+              {deptName}
             </option>
           ))}
         </select>
@@ -300,9 +423,9 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
           className="px-3 py-2 rounded-xl border border-brand-line text-xs bg-white text-brand-ink outline-none"
         >
           <option value="All">All Topics</option>
-          {activeTopics.map((t) => (
-            <option key={t.id} value={t.name}>
-              {t.name}
+          {availableTopics.map((topicName) => (
+            <option key={topicName} value={topicName}>
+              {topicName}
             </option>
           ))}
         </select>
@@ -394,7 +517,9 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
                 <div className="flex items-center justify-between text-[11px] text-brand-muted pt-1 border-t border-brand-line/50">
                   <span>Contact: {q.collegeEmail}</span>
                   <span className="font-bold text-brand-primary group-hover:underline">
-                    {q.trainerAnswer ? "Edit Response / Follow-up →" : "Provide Guidance →"}
+                    {q.trainerAnswer || (q.messages && q.messages.length > 0)
+                      ? `Open Chat (${(q.messages?.length || 0) + (q.trainerAnswer ? 1 : 0) + 1}) →`
+                      : "Reply in Chat →"}
                   </span>
                 </div>
               </div>
@@ -403,148 +528,18 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
         )}
       </div>
 
-      {/* Response Drawer / Modal */}
+      {/* Full-Screen Responsive Messaging / Chat View */}
       {selectedQuestion && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-brand-line relative max-h-[92vh] overflow-y-auto space-y-5">
-            {/* Close Button */}
-            <button
-              onClick={() => setSelectedQuestion(null)}
-              className="absolute top-5 right-5 p-2 rounded-full hover:bg-brand-surfaceSoft text-brand-muted"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            {/* Student Info Card */}
-            <div className="p-4 rounded-2xl bg-brand-surfaceSoft border border-brand-line space-y-2">
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <div className="flex items-center gap-2">
-                  <User className="w-4 h-4 text-brand-primary" />
-                  <span className="font-black text-brand-ink text-sm sm:text-base">
-                    {selectedQuestion.studentName}
-                  </span>
-                  <span className="text-xs text-brand-muted">({selectedQuestion.collegeEmail})</span>
-                </div>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-brand-primary text-white">
-                  {selectedQuestion.topic}
-                </span>
-              </div>
-              <div className="flex items-center gap-3 text-xs text-brand-muted">
-                <span className="flex items-center gap-1">
-                  <GraduationCap className="w-3.5 h-3.5" />
-                  <span>{selectedQuestion.department} · {selectedQuestion.semester} Sem</span>
-                </span>
-              </div>
-            </div>
-
-            {/* Student's Question */}
-            <div className="space-y-1.5">
-              <h4 className="text-xs font-black uppercase tracking-wider text-brand-ink flex items-center gap-1.5">
-                <MessageSquare className="w-3.5 h-3.5 text-brand-primary" />
-                <span>Student&apos;s Doubt</span>
-              </h4>
-              <div className="p-4 rounded-xl bg-white border border-brand-line text-xs sm:text-sm text-brand-ink leading-relaxed">
-                {selectedQuestion.question}
-              </div>
-            </div>
-
-            {/* Conversation Messages Thread if student asked follow-ups */}
-            {selectedQuestion.messages && selectedQuestion.messages.length > 0 && (
-              <div className="space-y-2">
-                <h4 className="text-xs font-black uppercase tracking-wider text-brand-ink flex items-center gap-1.5">
-                  <MessageSquare className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Follow-Up Conversation ({selectedQuestion.messages.length})</span>
-                </h4>
-                <div className="p-4 rounded-xl bg-brand-surfaceSoft border border-brand-line space-y-2.5 max-h-48 overflow-y-auto">
-                  {selectedQuestion.messages.map((m) => (
-                    <div key={m.id} className="text-xs space-y-0.5">
-                      <div className="font-bold text-brand-primary flex items-center justify-between text-[11px]">
-                        <span>{m.senderName} ({m.sender}):</span>
-                        <span className="text-brand-muted font-normal">
-                          {new Date(m.sentAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                        </span>
-                      </div>
-                      <p className="text-brand-ink leading-relaxed bg-white p-2.5 rounded-lg border border-brand-line/60">
-                        {m.text}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* AI Co-Pilot Banner & Trigger */}
-            <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200/80 space-y-2">
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <div className="flex items-center gap-2 text-amber-950 font-black text-xs uppercase tracking-wider">
-                  <Sparkles className="w-4 h-4 text-brand-accent" />
-                  <span>AI Trainer Co-Pilot (GCEM Knowledge Engine)</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleGenerateAiCoPilot}
-                  className="px-3.5 py-1.5 rounded-xl bg-brand-primary text-white font-extrabold text-xs flex items-center gap-1.5 hover:bg-brand-primary/90 transition-all shadow-sm"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-brand-accent" />
-                  <span>Generate AI Draft</span>
-                </button>
-              </div>
-              <p className="text-[11px] text-amber-900/80 leading-relaxed">
-                Click above to auto-generate a structured response tailored to this student&apos;s department and topic using GCEM frameworks (STAR method, 1-minute drill, Skill Mirror, etc.).
-              </p>
-            </div>
-
-            {/* Trainer Response Textarea */}
-            <div className="space-y-2">
-              <label className="text-xs font-black uppercase tracking-wider text-brand-ink block">
-                Trainer Guidance & Homework Drills
-              </label>
-              <textarea
-                rows={8}
-                value={responseDraft}
-                onChange={(e) => setResponseDraft(e.target.value)}
-                placeholder="Write your customized feedback, frameworks, and micro-exercises for the student..."
-                className="w-full p-4 rounded-xl border border-brand-line bg-brand-background/40 focus:bg-white focus:border-brand-primary outline-none text-xs sm:text-sm transition-all font-mono leading-relaxed"
-              />
-            </div>
-
-            {/* Status Selector & Save */}
-            <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t border-brand-line">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-brand-ink">Update Status:</span>
-                <select
-                  value={targetStatus}
-                  onChange={(e) => setTargetStatus(e.target.value as "New" | "In review" | "Answered")}
-                  className="px-3 py-1.5 rounded-xl border border-brand-line text-xs font-bold bg-white text-brand-ink outline-none"
-                >
-                  <option value="New">New</option>
-                  <option value="In review">In review</option>
-                  <option value="Answered">Answered</option>
-                </select>
-              </div>
-
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setSelectedQuestion(null)}
-                  className="px-4 py-2.5 rounded-xl border border-brand-line text-brand-muted hover:text-brand-ink text-xs font-bold"
-                >
-                  Cancel
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleSaveResponse}
-                  disabled={isSaving}
-                  className="px-5 py-2.5 rounded-xl bg-brand-primary text-white font-extrabold text-xs flex items-center gap-2 hover:bg-brand-primary/90 transition-all shadow-sm"
-                >
-                  <Send className="w-3.5 h-3.5 text-brand-accent" />
-                  <span>{isSaving ? "Saving..." : "Save & Sync to Firebase"}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <ConversationChatView
+          viewerRole="trainer"
+          activeQuestion={selectedQuestion}
+          threads={filteredQuestions.length > 0 ? filteredQuestions : questions}
+          onSelectThread={(id) => setSelectedQuestionId(id)}
+          onClose={() => setSelectedQuestionId(null)}
+          onSendMessage={handleSendTrainerMessage}
+          onStatusChange={handleStatusChange}
+          onEditInitialAnswer={handleEditInitialAnswer}
+        />
       )}
 
       {/* Admin Email Management Modal */}

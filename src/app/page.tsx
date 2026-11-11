@@ -87,7 +87,9 @@ export default function HomePage() {
     setQuestions((prev) => [newQ, ...prev]);
   };
 
-  const newCount = questions.filter((q) => q.status === "New").length;
+  const pendingCount = questions.filter(
+    (q) => q.status === "New" || q.status === "In review"
+  ).length;
 
   return (
     <div className="min-h-screen flex flex-col bg-brand-background text-brand-ink">
@@ -97,7 +99,7 @@ export default function HomePage() {
           setActivePanel(panel);
           window.scrollTo({ top: 0, behavior: "smooth" });
         }}
-        newQuestionsCount={newCount}
+        pendingQuestionsCount={pendingCount}
       />
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-12">
@@ -228,8 +230,6 @@ export default function HomePage() {
               <TrainerDashboard
                 questions={questions}
                 onQuestionsChange={(updated) => setQuestions(updated)}
-                topics={topics}
-                departments={academicMeta.departments}
               />
             ) : (
               <div className="bg-white p-8 sm:p-12 rounded-3xl border border-brand-line text-center max-w-lg mx-auto space-y-4 shadow-sm my-12">
