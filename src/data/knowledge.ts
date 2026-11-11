@@ -58,6 +58,12 @@ export interface StudentRecord {
   updatedAt?: string;
 }
 
+export interface TrainerProfile {
+  name: string;
+  email: string;
+  addedAt?: string;
+}
+
 export interface TopicItem {
   id: string;
   name: string;

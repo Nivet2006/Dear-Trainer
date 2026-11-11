@@ -1,7 +1,6 @@
 import {
   collection,
   doc,
-  getDoc,
   getDocs,
   setDoc,
   addDoc,
@@ -15,7 +14,6 @@ import {
   runTransaction,
   serverTimestamp,
   arrayUnion,
-  arrayRemove,
 } from "firebase/firestore";
 import { db } from "./firebase";
 import {
@@ -27,6 +25,7 @@ import {
   LearningModule,
   StudentRecord,
   StudentMappingSource,
+  TrainerProfile,
   DEFAULT_TOPICS,
   DEFAULT_LEARNING_MODULES,
   DEFAULT_DEPARTMENTS,
@@ -376,13 +375,67 @@ export function subscribeToAcademicMeta(
 }
 
 // ==========================================
-// 5. DYNAMIC AUTHORIZED ADMIN / TRAINER EMAILS
+// 5. DYNAMIC AUTHORIZED ADMIN / TRAINER ACCESS
 // ==========================================
 
 const DEFAULT_ADMIN_EMAILS = PRIMARY_ADMIN_EMAIL ? [PRIMARY_ADMIN_EMAIL] : [];
+const DEFAULT_TRAINERS: TrainerProfile[] = PRIMARY_ADMIN_EMAIL
+  ? [
+      {
+        name: "Primary Admin",
+        email: PRIMARY_ADMIN_EMAIL.trim().toLowerCase(),
+      },
+    ]
+  : [];
 
-export function subscribeToAdminEmails(
-  onUpdate: (emails: string[]) => void
+function mergeTrainerProfiles(
+  rawEmails: unknown,
+  rawTrainers: unknown
+): TrainerProfile[] {
+  const map = new Map<string, TrainerProfile>();
+
+  if (Array.isArray(rawTrainers)) {
+    for (const item of rawTrainers) {
+      if (!item || typeof item !== "object") continue;
+      const obj = item as { name?: unknown; email?: unknown; addedAt?: unknown };
+      const email = String(obj.email || "").trim().toLowerCase();
+      if (!email) continue;
+      map.set(email, {
+        name: String(obj.name || "").trim(),
+        email,
+        addedAt: typeof obj.addedAt === "string" ? obj.addedAt : undefined,
+      });
+    }
+  }
+
+  if (Array.isArray(rawEmails)) {
+    for (const rawEmail of rawEmails) {
+      const email = String(rawEmail || "").trim().toLowerCase();
+      if (!email) continue;
+      if (!map.has(email)) {
+        const isPrimary =
+          Boolean(PRIMARY_ADMIN_EMAIL) &&
+          email === PRIMARY_ADMIN_EMAIL.trim().toLowerCase();
+        map.set(email, {
+          name: isPrimary ? "Primary Admin" : "",
+          email,
+        });
+      }
+    }
+  }
+
+  if (PRIMARY_ADMIN_EMAIL) {
+    const primary = PRIMARY_ADMIN_EMAIL.trim().toLowerCase();
+    if (!map.has(primary)) {
+      map.set(primary, { name: "Primary Admin", email: primary });
+    }
+  }
+
+  return Array.from(map.values());
+}
+
+export function subscribeToAuthorizedTrainers(
+  onUpdate: (trainers: TrainerProfile[]) => void
 ): () => void {
   try {
     const docRef = doc(db, SETTINGS_COLLECTION, "admins");
@@ -391,44 +444,133 @@ export function subscribeToAdminEmails(
       async (snap) => {
         if (snap.exists()) {
           const data = snap.data();
-          const list: string[] = Array.isArray(data.emails) ? data.emails : DEFAULT_ADMIN_EMAILS;
-          onUpdate(list);
+          onUpdate(mergeTrainerProfiles(data.emails, data.trainers));
         } else {
-          // Seed default admin in Firestore
           try {
-            await setDoc(docRef, { emails: DEFAULT_ADMIN_EMAILS });
+            await setDoc(docRef, {
+              emails: DEFAULT_ADMIN_EMAILS,
+              trainers: DEFAULT_TRAINERS,
+            });
           } catch {
             // fallback
           }
-          onUpdate(DEFAULT_ADMIN_EMAILS);
+          onUpdate(DEFAULT_TRAINERS);
         }
       },
       () => {
-        onUpdate(DEFAULT_ADMIN_EMAILS);
+        onUpdate(DEFAULT_TRAINERS);
       }
     );
     return unsubscribe;
   } catch {
-    onUpdate(DEFAULT_ADMIN_EMAILS);
+    onUpdate(DEFAULT_TRAINERS);
     return () => {};
   }
 }
 
-export async function addAdminEmailToFirestore(email: string): Promise<void> {
-  const normalized = email.trim().toLowerCase();
-  const docRef = doc(db, SETTINGS_COLLECTION, "admins");
-  const snap = await getDoc(docRef);
-  if (snap.exists()) {
-    await updateDoc(docRef, { emails: arrayUnion(normalized) });
-  } else {
-    await setDoc(docRef, { emails: [normalized, ...DEFAULT_ADMIN_EMAILS] });
+export function subscribeToAdminEmails(
+  onUpdate: (emails: string[]) => void
+): () => void {
+  return subscribeToAuthorizedTrainers((trainers) => {
+    onUpdate(trainers.map((t) => t.email));
+  });
+}
+
+export async function addAuthorizedTrainerToFirestore(
+  name: string,
+  email: string
+): Promise<void> {
+  const cleanName = name.trim();
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail || !normalizedEmail.includes("@")) {
+    throw new Error("Please enter a valid trainer email address.");
   }
+
+  const docRef = doc(db, SETTINGS_COLLECTION, "admins");
+  const nowIso = new Date().toISOString();
+
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(docRef);
+    const data = snap.exists() ? snap.data() : {};
+    const current = mergeTrainerProfiles(data.emails, data.trainers);
+
+    const existingIdx = current.findIndex(
+      (t) => t.email.toLowerCase() === normalizedEmail
+    );
+
+    if (existingIdx >= 0) {
+      current[existingIdx] = {
+        ...current[existingIdx],
+        name: cleanName || current[existingIdx].name,
+      };
+    } else {
+      current.push({
+        name: cleanName,
+        email: normalizedEmail,
+        addedAt: nowIso,
+      });
+    }
+
+    const updatedEmails = Array.from(new Set(current.map((t) => t.email)));
+    tx.set(
+      docRef,
+      {
+        emails: updatedEmails,
+        trainers: current.map((t) =>
+          stripUndefined({
+            name: t.name,
+            email: t.email,
+            addedAt: t.addedAt,
+          })
+        ),
+      },
+      { merge: true }
+    );
+  });
+}
+
+export async function removeAuthorizedTrainerFromFirestore(
+  email: string
+): Promise<void> {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (
+    PRIMARY_ADMIN_EMAIL &&
+    normalizedEmail === PRIMARY_ADMIN_EMAIL.trim().toLowerCase()
+  ) {
+    throw new Error("The primary admin email cannot be removed.");
+  }
+
+  const docRef = doc(db, SETTINGS_COLLECTION, "admins");
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(docRef);
+    if (!snap.exists()) return;
+    const data = snap.data();
+    const filtered = mergeTrainerProfiles(data.emails, data.trainers).filter(
+      (t) => t.email.toLowerCase() !== normalizedEmail
+    );
+    tx.set(
+      docRef,
+      {
+        emails: filtered.map((t) => t.email),
+        trainers: filtered.map((t) =>
+          stripUndefined({
+            name: t.name,
+            email: t.email,
+            addedAt: t.addedAt,
+          })
+        ),
+      },
+      { merge: true }
+    );
+  });
+}
+
+export async function addAdminEmailToFirestore(email: string): Promise<void> {
+  await addAuthorizedTrainerToFirestore("", email);
 }
 
 export async function removeAdminEmailFromFirestore(email: string): Promise<void> {
-  const normalized = email.trim().toLowerCase();
-  const docRef = doc(db, SETTINGS_COLLECTION, "admins");
-  await updateDoc(docRef, { emails: arrayRemove(normalized) });
+  await removeAuthorizedTrainerFromFirestore(email);
 }
 
 // ==========================================

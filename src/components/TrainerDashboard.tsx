@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
-import { QuestionSubmission, QuestionStatus, ConversationMessage, StudentRecord } from "../data/knowledge";
+import { QuestionSubmission, QuestionStatus, ConversationMessage, StudentRecord, TrainerProfile } from "../data/knowledge";
 import {
   updateQuestionStatusAndAnswer,
   addMessageToStoredQuestion,
@@ -10,9 +10,9 @@ import {
 import {
   updateQuestionInFirestore,
   addMessageToQuestionInFirestore,
-  subscribeToAdminEmails,
-  addAdminEmailToFirestore,
-  removeAdminEmailFromFirestore,
+  subscribeToAuthorizedTrainers,
+  addAuthorizedTrainerToFirestore,
+  removeAuthorizedTrainerFromFirestore,
   subscribeToStudents,
 } from "../lib/firestore";
 import { PRIMARY_ADMIN_EMAIL } from "../config/admins";
@@ -70,9 +70,10 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
 
   const [toastMessage, setToastMessage] = useState("");
 
-  // Dynamic Admin Email Management Modal
+  // Dynamic Admin / Trainer Access Management Modal
   const [showAdminModal, setShowAdminModal] = useState(false);
-  const [adminEmails, setAdminEmails] = useState<string[]>([]);
+  const [authorizedTrainers, setAuthorizedTrainers] = useState<TrainerProfile[]>([]);
+  const [newTrainerName, setNewTrainerName] = useState("");
   const [newAdminEmail, setNewAdminEmail] = useState("");
   const [isAddingAdmin, setIsAddingAdmin] = useState(false);
 
@@ -105,8 +106,8 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
   }, [availableTopics, selectedTopic]);
 
   useEffect(() => {
-    const unsubAdmins = subscribeToAdminEmails((emails) => {
-      setAdminEmails(emails);
+    const unsubAdmins = subscribeToAuthorizedTrainers((trainers) => {
+      setAuthorizedTrainers(trainers);
     });
     const unsubStudents = subscribeToStudents(
       (list) => {
@@ -196,10 +197,15 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
       return;
     }
 
+    const currentTrainerProfile = authorizedTrainers.find(
+      (t) => t.email.toLowerCase() === (user?.email || "").trim().toLowerCase()
+    );
+
     const newMsg: ConversationMessage = {
       id: "msg_" + Date.now().toString(36),
       sender: "trainer",
-      senderName: user?.displayName || "Soft Skills Trainer",
+      senderName:
+        currentTrainerProfile?.name || user?.displayName || "Soft Skills Trainer",
       text,
       sentAt: new Date().toISOString(),
     };
@@ -265,18 +271,24 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
 
   const handleAddAdminEmail = async (e: React.FormEvent) => {
     e.preventDefault();
+    const nameToSave = newTrainerName.trim();
     const emailToSave = newAdminEmail.trim().toLowerCase();
+    if (!nameToSave) {
+      alert("Please enter the trainer's name.");
+      return;
+    }
     if (!emailToSave || !emailToSave.includes("@")) {
       alert("Please enter a valid email address.");
       return;
     }
     setIsAddingAdmin(true);
     try {
-      await addAdminEmailToFirestore(emailToSave);
+      await addAuthorizedTrainerToFirestore(nameToSave, emailToSave);
+      setNewTrainerName("");
       setNewAdminEmail("");
-      showToast(`Added ${emailToSave} to authorized trainers!`);
+      showToast(`Authorized ${nameToSave} (${emailToSave}) as trainer!`);
     } catch (err) {
-      alert("Failed to add trainer email: " + (err as Error).message);
+      alert("Failed to add trainer: " + (err as Error).message);
     } finally {
       setIsAddingAdmin(false);
     }
@@ -289,10 +301,10 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
     }
     if (confirm(`Remove ${email} from authorized trainers?`)) {
       try {
-        await removeAdminEmailFromFirestore(email);
+        await removeAuthorizedTrainerFromFirestore(email);
         showToast(`Removed ${email} from authorized trainers.`);
       } catch (err) {
-        alert("Failed to remove email: " + (err as Error).message);
+        alert("Failed to remove trainer: " + (err as Error).message);
       }
     }
   };
@@ -352,7 +364,7 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
             title="Manage authorized trainer emails"
           >
             <UserPlus className="w-3.5 h-3.5 text-brand-primary flex-shrink-0" />
-            <span>Manage Trainers ({adminEmails.length})</span>
+            <span>Manage Trainers ({authorizedTrainers.length})</span>
           </button>
 
           <button
@@ -672,61 +684,90 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
             </div>
 
             {/* Add Trainer Form */}
-            <form onSubmit={handleAddAdminEmail} className="space-y-2">
-              <label className="text-xs font-bold text-brand-ink block">
-                Authorize New Trainer Email
-              </label>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="email"
-                  required
-                  value={newAdminEmail}
-                  onChange={(e) => setNewAdminEmail(e.target.value)}
-                  placeholder="e.g. mentor@gcem.edu.in"
-                  className="flex-1 px-4 py-2.5 rounded-xl border border-brand-line text-base sm:text-sm focus:border-brand-primary outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={isAddingAdmin || !newAdminEmail.trim()}
-                  className="w-full sm:w-auto justify-center px-4 py-2.5 rounded-xl bg-brand-primary text-white font-bold text-xs flex items-center gap-1.5 hover:bg-brand-primary/90 transition-all disabled:opacity-50"
-                >
-                  <UserPlus className="w-3.5 h-3.5 text-brand-accent" />
-                  <span>{isAddingAdmin ? "Adding..." : "Authorize"}</span>
-                </button>
+            <form onSubmit={handleAddAdminEmail} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-brand-ink block">
+                    Trainer Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newTrainerName}
+                    onChange={(e) => setNewTrainerName(e.target.value)}
+                    placeholder="e.g. Dr. Meera Nair"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-brand-line text-base sm:text-sm focus:border-brand-primary outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-brand-ink block">
+                    Trainer Email ID *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={newAdminEmail}
+                    onChange={(e) => setNewAdminEmail(e.target.value)}
+                    placeholder="e.g. mentor@gcem.edu.in"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-brand-line text-base sm:text-sm focus:border-brand-primary outline-none"
+                  />
+                </div>
               </div>
+
+              <button
+                type="submit"
+                disabled={
+                  isAddingAdmin || !newTrainerName.trim() || !newAdminEmail.trim()
+                }
+                className="w-full justify-center px-4 py-2.5 rounded-xl bg-brand-primary text-white font-bold text-xs flex items-center gap-1.5 hover:bg-brand-primary/90 transition-all disabled:opacity-50"
+              >
+                <UserPlus className="w-3.5 h-3.5 text-brand-accent" />
+                <span>{isAddingAdmin ? "Authorizing..." : "Authorize Trainer"}</span>
+              </button>
             </form>
 
-            {/* List of current authorized emails */}
+            {/* List of current authorized trainers */}
             <div className="space-y-2">
               <label className="text-xs font-bold text-brand-muted uppercase tracking-wider block">
-                Currently Authorized ({adminEmails.length})
+                Currently Authorized ({authorizedTrainers.length})
               </label>
               <div className="divide-y divide-brand-line border border-brand-line rounded-2xl max-h-56 overflow-y-auto bg-brand-surfaceSoft/40">
-                {adminEmails.map((email) => {
+                {authorizedTrainers.map((trainer) => {
                   const isPrimary = Boolean(
-                    PRIMARY_ADMIN_EMAIL && email.toLowerCase() === PRIMARY_ADMIN_EMAIL.toLowerCase()
+                    PRIMARY_ADMIN_EMAIL &&
+                      trainer.email.toLowerCase() ===
+                        PRIMARY_ADMIN_EMAIL.toLowerCase()
                   );
                   return (
                     <div
-                      key={email}
+                      key={trainer.email}
                       className="p-3 flex items-center justify-between gap-3 text-xs"
                     >
-                      <div className="flex items-center gap-2 truncate">
-                        <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                        <span className="font-bold text-brand-ink truncate">{email}</span>
-                        {isPrimary && (
-                          <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-brand-secondary text-brand-primary">
-                            Primary
-                          </span>
-                        )}
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0" />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-extrabold text-brand-ink truncate">
+                              {trainer.name || (isPrimary ? "Primary Admin" : "Trainer")}
+                            </span>
+                            {isPrimary && (
+                              <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-brand-secondary text-brand-primary">
+                                Primary
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-brand-muted truncate">
+                            {trainer.email}
+                          </div>
+                        </div>
                       </div>
 
                       {!isPrimary && (
                         <button
                           type="button"
-                          onClick={() => handleRemoveAdminEmail(email)}
-                          className="text-brand-muted hover:text-brand-danger p-1 transition-colors"
-                          title="Revoke trainer access"
+                          onClick={() => handleRemoveAdminEmail(trainer.email)}
+                          className="text-brand-muted hover:text-brand-danger p-1.5 rounded-lg hover:bg-red-50 transition-colors flex-shrink-0"
+                          title={`Revoke trainer access for ${trainer.email}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

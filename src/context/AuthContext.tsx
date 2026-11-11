@@ -55,8 +55,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const normalizedUserEmail = user?.email?.trim().toLowerCase() || "";
   const isTrainer =
-    isAuthorizedTrainer(normalizedUserEmail) ||
-    adminEmails.some((e) => e.trim().toLowerCase() === normalizedUserEmail);
+    Boolean(normalizedUserEmail) &&
+    (isAuthorizedTrainer(normalizedUserEmail) ||
+      adminEmails.some(
+        (e) => Boolean(e) && e.trim().toLowerCase() === normalizedUserEmail
+      ));
 
   const signInWithGoogle = async (): Promise<User | null> => {
     if (isSigningIn) return null; // Prevent duplicate concurrent popups
