@@ -35,11 +35,11 @@ export const LearningSection: React.FC<LearningSectionProps> = ({ modules }) => 
         </p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
         {displayModules.map((module) => (
           <div
             key={module.id}
-            className="bg-white rounded-2xl border border-brand-line p-6 flex flex-col justify-between hover:shadow-md hover:border-brand-primary transition-all group"
+            className="bg-white rounded-2xl border border-brand-line p-5 sm:p-6 flex flex-col justify-between hover:shadow-md hover:border-brand-primary transition-all group"
           >
             <div>
               <div className="flex items-center justify-between gap-2 mb-3">
@@ -96,11 +96,12 @@ export const LearningSection: React.FC<LearningSectionProps> = ({ modules }) => 
 
       {/* Blueprint Detail Modal */}
       {selectedModule && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-brand-line relative max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/45 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl max-w-lg w-full p-5 sm:p-8 shadow-2xl border border-brand-line relative max-h-[92dvh] overflow-y-auto">
             <button
               onClick={() => setSelectedModule(null)}
-              className="absolute top-5 right-5 p-2 rounded-full hover:bg-brand-surfaceSoft text-brand-muted"
+              className="absolute top-4 right-4 sm:top-5 sm:right-5 p-2 rounded-full hover:bg-brand-surfaceSoft text-brand-muted"
+              aria-label="Close blueprint"
             >
               <X className="w-5 h-5" />
             </button>
@@ -109,15 +110,15 @@ export const LearningSection: React.FC<LearningSectionProps> = ({ modules }) => 
               {selectedModule.category}
             </span>
 
-            <h3 className="text-xl font-black text-brand-ink mt-3 mb-2">
+            <h3 className="text-lg sm:text-xl font-black text-brand-ink mt-3 mb-2 pr-8">
               {selectedModule.title}
             </h3>
 
-            <p className="text-xs sm:text-sm text-brand-muted leading-relaxed mb-6">
+            <p className="text-xs sm:text-sm text-brand-muted leading-relaxed mb-5 sm:mb-6">
               {selectedModule.summary}
             </p>
 
-            <div className="space-y-3.5 mb-6">
+            <div className="space-y-3 sm:space-y-3.5 mb-6">
               <h4 className="text-xs font-black uppercase tracking-wider text-brand-ink">
                 Execution Framework
               </h4>
@@ -133,11 +134,11 @@ export const LearningSection: React.FC<LearningSectionProps> = ({ modules }) => 
               ))}
             </div>
 
-            <div className="flex items-center justify-between pt-4 border-t border-brand-line">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 pt-4 border-t border-brand-line">
               <button
                 type="button"
                 onClick={() => handleCopyFramework(selectedModule)}
-                className="px-4 py-2.5 rounded-xl border border-brand-line bg-white hover:bg-brand-secondary/40 text-brand-primary font-bold text-xs flex items-center gap-2 transition-all"
+                className="w-full sm:w-auto justify-center px-4 py-2.5 rounded-xl border border-brand-line bg-white hover:bg-brand-secondary/40 text-brand-primary font-bold text-xs flex items-center gap-2 transition-all"
               >
                 {copiedId === selectedModule.id ? (
                   <>
@@ -155,7 +156,7 @@ export const LearningSection: React.FC<LearningSectionProps> = ({ modules }) => 
               <button
                 type="button"
                 onClick={() => setSelectedModule(null)}
-                className="px-5 py-2.5 rounded-xl bg-brand-primary text-white font-bold text-xs hover:bg-brand-primary/90 transition-all"
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-brand-primary text-white font-bold text-xs hover:bg-brand-primary/90 transition-all"
               >
                 Done
               </button>

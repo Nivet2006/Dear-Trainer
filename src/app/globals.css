@@ -7,11 +7,13 @@
   --foreground: #172B3A;
 }
 
+html,
 body {
   color: var(--foreground);
   background: var(--background);
-  min-height: 100vh;
+  min-height: 100%;
   margin: 0;
+  overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
 }
 

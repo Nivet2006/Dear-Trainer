@@ -1,4 +1,4 @@
-import { QuestionSubmission, ConversationMessage } from "../data/knowledge";
+import { QuestionSubmission, QuestionStatus, ConversationMessage } from "../data/knowledge";
 
 const STORAGE_KEY = "dear_trainer_questions_v1";
 
@@ -35,21 +35,48 @@ export function saveQuestionSubmission(data: Omit<QuestionSubmission, "id" | "st
   return newSubmission;
 }
 
+export function syncQuestionsCache(items: QuestionSubmission[]): void {
+  if (typeof window !== "undefined") {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+  }
+}
+
 export function updateQuestionStatusAndAnswer(
   id: string,
-  updates: Partial<QuestionSubmission>
+  updates: Partial<QuestionSubmission>,
+  fallbackItem?: QuestionSubmission
 ): QuestionSubmission[] {
   const current = getStoredQuestions();
+  const nowIso = new Date().toISOString();
+  let found = false;
+
   const updated = current.map((q) => {
     if (q.id === id) {
+      found = true;
       return {
         ...q,
         ...updates,
-        answeredAt: updates.trainerAnswer ? new Date().toISOString() : q.answeredAt,
+        answeredAt: updates.trainerAnswer ? nowIso : q.answeredAt,
+        resolutionRequestedAt:
+          updates.status === "Awaiting Confirmation" ? nowIso : q.resolutionRequestedAt,
+        closedAt: updates.status === "Closed" ? nowIso : q.closedAt,
       };
     }
     return q;
   });
+
+  if (!found && fallbackItem) {
+    updated.unshift({
+      ...fallbackItem,
+      ...updates,
+      answeredAt: updates.trainerAnswer ? nowIso : fallbackItem.answeredAt,
+      resolutionRequestedAt:
+        updates.status === "Awaiting Confirmation"
+          ? nowIso
+          : fallbackItem.resolutionRequestedAt,
+      closedAt: updates.status === "Closed" ? nowIso : fallbackItem.closedAt,
+    });
+  }
 
   if (typeof window !== "undefined") {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
@@ -60,11 +87,15 @@ export function updateQuestionStatusAndAnswer(
 export function addMessageToStoredQuestion(
   id: string,
   message: ConversationMessage,
-  newStatus?: "New" | "In review" | "Answered"
+  newStatus?: QuestionStatus,
+  fallbackItem?: QuestionSubmission
 ): QuestionSubmission[] {
   const current = getStoredQuestions();
+  let found = false;
+
   const updated = current.map((q) => {
     if (q.id === id) {
+      found = true;
       const existingMessages = q.messages || [];
       return {
         ...q,
@@ -74,6 +105,14 @@ export function addMessageToStoredQuestion(
     }
     return q;
   });
+
+  if (!found && fallbackItem) {
+    updated.unshift({
+      ...fallbackItem,
+      status: newStatus || fallbackItem.status,
+      messages: [...(fallbackItem.messages || []), message],
+    });
+  }
 
   if (typeof window !== "undefined") {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));

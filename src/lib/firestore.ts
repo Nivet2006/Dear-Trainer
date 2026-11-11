@@ -16,6 +16,8 @@ import {
 import { db } from "./firebase";
 import {
   QuestionSubmission,
+  QuestionStatus,
+  StudentFeedback,
   ConversationMessage,
   TopicItem,
   LearningModule,
@@ -31,6 +33,15 @@ const QUESTIONS_COLLECTION = "questions";
 const TOPICS_COLLECTION = "topics";
 const MODULES_COLLECTION = "learning_modules";
 const SETTINGS_COLLECTION = "settings";
+
+function parseFirestoreTimestamp(value: unknown): string | undefined {
+  if (!value) return undefined;
+  if (typeof value === "object" && value !== null && "toDate" in value) {
+    const ts = value as { toDate: () => Date };
+    return ts.toDate().toISOString();
+  }
+  return typeof value === "string" ? value : undefined;
+}
 
 // ==========================================
 // 1. DYNAMIC QUESTIONS
@@ -56,14 +67,14 @@ export function subscribeToQuestions(
               semester: data.semester || "Other",
               topic: data.topic || "Communication Skills",
               question: data.question || "",
-              status: data.status || "New",
-              submittedAt: data.submittedAt?.toDate
-                ? data.submittedAt.toDate().toISOString()
-                : data.submittedAt || new Date().toISOString(),
+              status: (data.status as QuestionStatus) || "New",
+              submittedAt:
+                parseFirestoreTimestamp(data.submittedAt) || new Date().toISOString(),
               trainerAnswer: data.trainerAnswer || undefined,
-              answeredAt: data.answeredAt?.toDate
-                ? data.answeredAt.toDate().toISOString()
-                : data.answeredAt || undefined,
+              answeredAt: parseFirestoreTimestamp(data.answeredAt),
+              resolutionRequestedAt: parseFirestoreTimestamp(data.resolutionRequestedAt),
+              closedAt: parseFirestoreTimestamp(data.closedAt),
+              studentFeedback: (data.studentFeedback as StudentFeedback) || undefined,
               messages: data.messages || [],
             };
           });
@@ -106,18 +117,46 @@ export async function addQuestionToFirestore(
   }
 }
 
+function stripUndefined(obj: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(obj).filter(([, value]) => value !== undefined)
+  );
+}
+
 export async function updateQuestionInFirestore(
   id: string,
-  updates: Partial<QuestionSubmission>
+  updates: Partial<QuestionSubmission>,
+  fallbackDoc?: QuestionSubmission
 ): Promise<void> {
+  const docRef = doc(db, QUESTIONS_COLLECTION, id);
+  const payload: Record<string, unknown> = stripUndefined({
+    ...(updates as Record<string, unknown>),
+  });
+  if (updates.trainerAnswer) {
+    payload.answeredAt = serverTimestamp();
+  }
+  if (updates.status === "Awaiting Confirmation") {
+    payload.resolutionRequestedAt = serverTimestamp();
+  }
+  if (updates.status === "Closed") {
+    payload.closedAt = serverTimestamp();
+  }
+
   try {
-    const docRef = doc(db, QUESTIONS_COLLECTION, id);
-    const payload: Record<string, unknown> = { ...updates };
-    if (updates.trainerAnswer) {
-      payload.answeredAt = serverTimestamp();
-    }
     await updateDoc(docRef, payload);
   } catch (error) {
+    const err = error as { code?: string };
+    if (err?.code === "not-found" && fallbackDoc) {
+      await setDoc(
+        docRef,
+        stripUndefined({
+          ...(fallbackDoc as unknown as Record<string, unknown>),
+          ...payload,
+        }),
+        { merge: true }
+      );
+      return;
+    }
     console.error("Error updating question in Firestore:", error);
     throw error;
   }
@@ -135,18 +174,33 @@ export async function deleteQuestionFromFirestore(id: string): Promise<void> {
 export async function addMessageToQuestionInFirestore(
   id: string,
   message: ConversationMessage,
-  newStatus?: "New" | "In review" | "Answered"
+  newStatus?: QuestionStatus,
+  fallbackDoc?: QuestionSubmission
 ): Promise<void> {
+  const docRef = doc(db, QUESTIONS_COLLECTION, id);
+  const payload: Record<string, unknown> = {
+    messages: arrayUnion(message),
+  };
+  if (newStatus) {
+    payload.status = newStatus;
+  }
+
   try {
-    const docRef = doc(db, QUESTIONS_COLLECTION, id);
-    const payload: Record<string, unknown> = {
-      messages: arrayUnion(message),
-    };
-    if (newStatus) {
-      payload.status = newStatus;
-    }
     await updateDoc(docRef, payload);
   } catch (error) {
+    const err = error as { code?: string };
+    if (err?.code === "not-found" && fallbackDoc) {
+      await setDoc(
+        docRef,
+        stripUndefined({
+          ...(fallbackDoc as unknown as Record<string, unknown>),
+          messages: [...(fallbackDoc.messages || []), message],
+          ...(newStatus ? { status: newStatus } : {}),
+        }),
+        { merge: true }
+      );
+      return;
+    }
     console.error("Error adding message in Firestore:", error);
     throw error;
   }

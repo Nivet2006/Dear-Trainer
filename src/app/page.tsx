@@ -26,7 +26,6 @@ import {
   subscribeToAcademicMeta,
 } from "../lib/firestore";
 import { useAuth } from "../context/AuthContext";
-import { PRIMARY_ADMIN_EMAIL } from "../config/admins";
 import { ShieldAlert } from "lucide-react";
 
 export default function HomePage() {
@@ -92,7 +91,7 @@ export default function HomePage() {
   ).length;
 
   return (
-    <div className="min-h-screen flex flex-col bg-brand-background text-brand-ink">
+    <div className="min-h-[100dvh] w-full overflow-x-hidden flex flex-col bg-brand-background text-brand-ink">
       <Header
         activePanel={activePanel}
         setActivePanel={(panel) => {
@@ -102,7 +101,7 @@ export default function HomePage() {
         pendingQuestionsCount={pendingCount}
       />
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-12">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-3.5 sm:px-6 pt-4 sm:pt-8 pb-10 sm:pb-12">
         {/* PANEL: HOME */}
         {activePanel === "home" && (
           <div className="space-y-12 sm:space-y-16 animate-fadeIn">
@@ -137,8 +136,8 @@ export default function HomePage() {
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
-                <div className="bg-white p-6 sm:p-7 rounded-2xl border border-brand-line shadow-sm space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
+                <div className="bg-white p-5 sm:p-7 rounded-2xl border border-brand-line shadow-sm space-y-3">
                   <div className="w-10 h-10 rounded-xl bg-brand-secondary text-brand-primary font-black flex items-center justify-center text-sm">
                     01
                   </div>
@@ -150,7 +149,7 @@ export default function HomePage() {
                   </p>
                 </div>
 
-                <div className="bg-white p-6 sm:p-7 rounded-2xl border border-brand-line shadow-sm space-y-3">
+                <div className="bg-white p-5 sm:p-7 rounded-2xl border border-brand-line shadow-sm space-y-3">
                   <div className="w-10 h-10 rounded-xl bg-brand-secondary text-brand-primary font-black flex items-center justify-center text-sm">
                     02
                   </div>
@@ -162,7 +161,7 @@ export default function HomePage() {
                   </p>
                 </div>
 
-                <div className="bg-white p-6 sm:p-7 rounded-2xl border border-brand-line shadow-sm space-y-3">
+                <div className="bg-white p-5 sm:p-7 rounded-2xl border border-brand-line shadow-sm space-y-3">
                   <div className="w-10 h-10 rounded-xl bg-brand-secondary text-brand-primary font-black flex items-center justify-center text-sm">
                     03
                   </div>
@@ -238,10 +237,7 @@ export default function HomePage() {
                 </div>
                 <h3 className="text-xl font-black text-brand-ink">Trainer Authorization Required</h3>
                 <p className="text-xs sm:text-sm text-brand-muted leading-relaxed">
-                  The Trainer Dashboard is strictly reserved for verified GCEM soft-skills trainers. Please sign in using your authorized trainer Google account
-                  {PRIMARY_ADMIN_EMAIL ? (
-                    <> (<code className="bg-brand-surfaceSoft px-2 py-0.5 rounded text-brand-ink font-mono text-[11px]">{PRIMARY_ADMIN_EMAIL}</code>)</>
-                  ) : null}.
+                  The Trainer Dashboard is strictly reserved for verified GCEM soft-skills trainers. Please sign in using your authorized trainer Google account.
                 </p>
                 <div className="pt-2">
                   <button

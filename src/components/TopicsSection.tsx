@@ -31,12 +31,12 @@ export const TopicsSection: React.FC<TopicsSectionProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
         {displayTopics.map((topic) => (
           <div
             key={topic.id}
             onClick={() => onSelectTopic(topic.name)}
-            className="group bg-white p-6 rounded-2xl border border-brand-line hover:border-brand-primary hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+            className="group bg-white p-5 sm:p-6 rounded-2xl border border-brand-line hover:border-brand-primary hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
           >
             <div>
               <div className="w-12 h-12 rounded-xl bg-brand-secondary text-brand-primary flex items-center justify-center text-2xl group-hover:scale-105 transition-transform mb-4">

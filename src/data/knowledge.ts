@@ -1,3 +1,16 @@
+export type QuestionStatus =
+  | "New"
+  | "In review"
+  | "Awaiting Confirmation"
+  | "Closed"
+  | "Answered";
+
+export interface StudentFeedback {
+  rating: number;
+  comment: string;
+  submittedAt: string;
+}
+
 export interface ConversationMessage {
   id: string;
   sender: "student" | "trainer";
@@ -14,10 +27,13 @@ export interface QuestionSubmission {
   semester: string;
   topic: string;
   question: string;
-  status: "New" | "In review" | "Answered";
+  status: QuestionStatus;
   submittedAt: string;
   trainerAnswer?: string;
   answeredAt?: string;
+  resolutionRequestedAt?: string;
+  closedAt?: string;
+  studentFeedback?: StudentFeedback;
   aiSuggestedNotes?: string;
   isPublicFAQ?: boolean;
   messages?: ConversationMessage[];

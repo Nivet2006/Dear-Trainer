@@ -1,21 +1,25 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { QuestionSubmission } from "../data/knowledge";
+import { createPortal } from "react-dom";
+import { QuestionSubmission, QuestionStatus } from "../data/knowledge";
 import {
   ArrowLeft,
   X,
   Send,
   CheckCheck,
+  CheckCircle2,
   Clock,
   CheckCircle,
   Info,
   GraduationCap,
   Mail,
-  Search,
   Edit3,
   ShieldCheck,
   Calendar,
+  RotateCcw,
+  Star,
+  Archive,
 } from "lucide-react";
 
 interface TimelineBubble {
@@ -30,15 +34,13 @@ interface TimelineBubble {
 export interface ConversationChatViewProps {
   viewerRole: "trainer" | "student";
   activeQuestion: QuestionSubmission;
-  threads: QuestionSubmission[];
-  onSelectThread: (id: string) => void;
   onClose: () => void;
-  onSendMessage: (
-    text: string,
-    nextStatus?: "New" | "In review" | "Answered"
-  ) => Promise<void>;
-  onStatusChange?: (status: "New" | "In review" | "Answered") => Promise<void>;
+  onSendMessage: (text: string) => Promise<void>;
+  onStatusChange?: (status: QuestionStatus) => Promise<void>;
   onEditInitialAnswer?: (newText: string) => Promise<void>;
+  onMarkResolved?: () => Promise<void>;
+  onReopenQuery?: () => Promise<void>;
+  onSubmitFeedbackAndClose?: (rating: number, comment: string) => Promise<void>;
 }
 
 function getInitials(name: string): string {
@@ -67,26 +69,6 @@ function formatChatDate(iso?: string): string {
     day: "numeric",
     year: "numeric",
   });
-}
-
-function getThreadPreview(q: QuestionSubmission): { text: string; time: string } {
-  if (q.messages && q.messages.length > 0) {
-    const last = q.messages[q.messages.length - 1];
-    return {
-      text: `${last.sender === "trainer" ? "Trainer: " : ""}${last.text}`,
-      time: last.sentAt,
-    };
-  }
-  if (q.trainerAnswer) {
-    return {
-      text: `Guidance: ${q.trainerAnswer}`,
-      time: q.answeredAt || q.submittedAt,
-    };
-  }
-  return {
-    text: q.question,
-    time: q.submittedAt,
-  };
 }
 
 function buildTimeline(q: QuestionSubmission): TimelineBubble[] {
@@ -136,34 +118,53 @@ function buildTimeline(q: QuestionSubmission): TimelineBubble[] {
   return [initialQuestion, ...subsequent];
 }
 
-function getStatusPillStyles(status: QuestionSubmission["status"]): string {
+function getStatusPillStyles(status: QuestionStatus): string {
   switch (status) {
     case "New":
       return "bg-amber-100 text-amber-800 border-amber-200";
     case "In review":
       return "bg-blue-100 text-blue-800 border-blue-200";
+    case "Awaiting Confirmation":
+      return "bg-indigo-100 text-indigo-800 border-indigo-200";
+    case "Closed":
+      return "bg-slate-100 text-slate-700 border-slate-200";
     case "Answered":
       return "bg-emerald-100 text-emerald-800 border-emerald-200";
+    default:
+      return "bg-amber-100 text-amber-800 border-amber-200";
   }
 }
+
+const RATING_LABELS: Record<number, string> = {
+  1: "Needs improvement",
+  2: "Fair",
+  3: "Helpful",
+  4: "Very helpful",
+  5: "Excellent guidance!",
+};
 
 export const ConversationChatView: React.FC<ConversationChatViewProps> = ({
   viewerRole,
   activeQuestion,
-  threads,
-  onSelectThread,
   onClose,
   onSendMessage,
   onStatusChange,
   onEditInitialAnswer,
+  onMarkResolved,
+  onReopenQuery,
+  onSubmitFeedbackAndClose,
 }) => {
   const [draftText, setDraftText] = useState("");
-  const [sidebarSearch, setSidebarSearch] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [showInfoStrip, setShowInfoStrip] = useState(false);
-  const [sendStatusChoice, setSendStatusChoice] = useState<
-    "keep" | "In review" | "Answered"
-  >(!activeQuestion.trainerAnswer ? "Answered" : "keep");
+
+  // Resolution / Feedback state
+  const [isMarkingResolved, setIsMarkingResolved] = useState(false);
+  const [isReopening, setIsReopening] = useState(false);
+  const [showFeedbackForm, setShowFeedbackForm] = useState(false);
+  const [feedbackRating, setFeedbackRating] = useState(0);
+  const [feedbackComment, setFeedbackComment] = useState("");
+  const [isSubmittingFeedback, setIsSubmittingFeedback] = useState(false);
 
   // Inline edit state for trainer's initial answer bubble
   const [isEditingAnswer, setIsEditingAnswer] = useState(false);
@@ -174,18 +175,6 @@ export const ConversationChatView: React.FC<ConversationChatViewProps> = ({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const timeline = useMemo(() => buildTimeline(activeQuestion), [activeQuestion]);
-
-  const filteredThreads = useMemo(() => {
-    const term = sidebarSearch.trim().toLowerCase();
-    if (!term) return threads;
-    return threads.filter(
-      (t) =>
-        t.studentName.toLowerCase().includes(term) ||
-        t.topic.toLowerCase().includes(term) ||
-        t.department.toLowerCase().includes(term) ||
-        t.question.toLowerCase().includes(term)
-    );
-  }, [threads, sidebarSearch]);
 
   // Lock body scroll while full-screen chat is open
   useEffect(() => {
@@ -207,20 +196,22 @@ export const ConversationChatView: React.FC<ConversationChatViewProps> = ({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
-  // Reset composer state cleanly when switching conversations
+  // Reset composer & feedback UI state cleanly when switching conversations or status
   useEffect(() => {
     setDraftText("");
     setIsEditingAnswer(false);
-    setSendStatusChoice(!activeQuestion.trainerAnswer ? "Answered" : "keep");
+    setShowFeedbackForm(false);
+    setFeedbackRating(0);
+    setFeedbackComment("");
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
     }
-  }, [activeQuestion.id, activeQuestion.trainerAnswer]);
+  }, [activeQuestion.id, activeQuestion.status]);
 
   // Auto-scroll to latest message
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [activeQuestion.id, timeline.length]);
+  }, [activeQuestion.id, timeline.length, activeQuestion.status, showFeedbackForm]);
 
   const adjustTextareaHeight = (el: HTMLTextAreaElement) => {
     el.style.height = "auto";
@@ -234,11 +225,7 @@ export const ConversationChatView: React.FC<ConversationChatViewProps> = ({
 
     setIsSending(true);
     try {
-      const nextStatus =
-        viewerRole === "trainer" && sendStatusChoice !== "keep"
-          ? sendStatusChoice
-          : undefined;
-      await onSendMessage(trimmed, nextStatus);
+      await onSendMessage(trimmed);
       setDraftText("");
       if (textareaRef.current) {
         textareaRef.current.style.height = "auto";
@@ -275,6 +262,37 @@ export const ConversationChatView: React.FC<ConversationChatViewProps> = ({
     }
   };
 
+  const handleMarkResolvedClick = async () => {
+    if (!onMarkResolved || isMarkingResolved) return;
+    setIsMarkingResolved(true);
+    try {
+      await onMarkResolved();
+    } finally {
+      setIsMarkingResolved(false);
+    }
+  };
+
+  const handleReopenClick = async () => {
+    if (!onReopenQuery || isReopening) return;
+    setIsReopening(true);
+    try {
+      await onReopenQuery();
+    } finally {
+      setIsReopening(false);
+    }
+  };
+
+  const handleFeedbackFormSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSubmitFeedbackAndClose || feedbackRating < 1 || isSubmittingFeedback) return;
+    setIsSubmittingFeedback(true);
+    try {
+      await onSubmitFeedbackAndClose(feedbackRating, feedbackComment.trim());
+    } finally {
+      setIsSubmittingFeedback(false);
+    }
+  };
+
   const isTrainerViewer = viewerRole === "trainer";
   const peerName = isTrainerViewer
     ? activeQuestion.studentName
@@ -283,133 +301,30 @@ export const ConversationChatView: React.FC<ConversationChatViewProps> = ({
     ? getInitials(activeQuestion.studentName)
     : "DT";
 
-  return (
-    <div className="fixed inset-0 z-50 bg-brand-background flex flex-col md:flex-row h-[100dvh] w-screen overflow-hidden animate-fadeIn">
-      {/* LEFT SIDEBAR: Conversation Switcher (Desktop md+ Split View) */}
-      <aside className="hidden md:flex md:w-80 lg:w-96 flex-shrink-0 bg-white border-r border-brand-line flex-col h-full">
-        {/* Sidebar Header */}
-        <div className="p-4 border-b border-brand-line space-y-3">
-          <div className="flex items-center justify-between">
+  const chatContent = (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Chat with ${peerName}`}
+      className="fixed inset-0 z-[100] !m-0 bg-[#EEF3F7] flex flex-col h-[100dvh] w-screen overflow-hidden animate-fadeIn"
+    >
+      {/* Sticky Top Chat Header */}
+      <header className="w-full bg-white border-b border-brand-line px-3 sm:px-6 py-2.5 sm:py-3 flex-shrink-0 shadow-sm">
+        <div className="max-w-5xl mx-auto w-full flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            {/* Back to Dashboard Button (Visible across Mobile, Tablet, and Desktop) */}
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex items-center gap-1.5 text-xs font-extrabold text-brand-primary hover:text-brand-primary/80 transition-colors"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Back to Dashboard</span>
-            </button>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-brand-secondary text-brand-primary">
-              {threads.length} {threads.length === 1 ? "Chat" : "Chats"}
-            </span>
-          </div>
-
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-brand-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={sidebarSearch}
-              onChange={(e) => setSidebarSearch(e.target.value)}
-              placeholder={
-                isTrainerViewer
-                  ? "Search student, topic, or message..."
-                  : "Search your queries..."
-              }
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-brand-line bg-brand-background/50 focus:bg-white focus:border-brand-primary text-xs outline-none transition-all"
-            />
-          </div>
-        </div>
-
-        {/* Thread List */}
-        <div className="flex-1 overflow-y-auto divide-y divide-brand-line/60">
-          {filteredThreads.length === 0 ? (
-            <div className="p-6 text-center text-xs text-brand-muted">
-              No matching conversations.
-            </div>
-          ) : (
-            filteredThreads.map((t) => {
-              const isSelected = t.id === activeQuestion.id;
-              const preview = getThreadPreview(t);
-              const dotColor =
-                t.status === "New"
-                  ? "bg-amber-500"
-                  : t.status === "In review"
-                    ? "bg-blue-500"
-                    : "bg-emerald-500";
-
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => onSelectThread(t.id)}
-                  className={`w-full text-left p-3.5 flex items-start gap-3 transition-colors ${isSelected
-                      ? "bg-brand-secondary/60 border-l-4 border-l-brand-primary"
-                      : "hover:bg-brand-surfaceSoft/70 border-l-4 border-l-transparent"
-                    }`}
-                >
-                  <div className="relative flex-shrink-0">
-                    <div
-                      className={`w-10 h-10 rounded-full flex items-center justify-center text-xs font-black ${isSelected
-                          ? "bg-brand-primary text-white"
-                          : "bg-brand-secondary text-brand-primary"
-                        }`}
-                    >
-                      {isTrainerViewer ? getInitials(t.studentName) : "DT"}
-                    </div>
-                    <span
-                      className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white ${dotColor}`}
-                    />
-                  </div>
-
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-extrabold text-xs text-brand-ink truncate">
-                        {isTrainerViewer ? t.studentName : t.topic}
-                      </span>
-                      <span className="text-[10px] text-brand-muted flex-shrink-0">
-                        {formatChatTime(preview.time) || formatChatDate(preview.time)}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 text-[10px] font-bold text-brand-primary truncate">
-                      <span>{isTrainerViewer ? t.topic : t.status}</span>
-                      {isTrainerViewer && (
-                        <>
-                          <span className="text-brand-muted">·</span>
-                          <span className="text-brand-muted font-medium truncate">
-                            {t.status}
-                          </span>
-                        </>
-                      )}
-                    </div>
-
-                    <p className="text-[11px] text-brand-muted line-clamp-1">
-                      {preview.text}
-                    </p>
-                  </div>
-                </button>
-              );
-            })
-          )}
-        </div>
-      </aside>
-
-      {/* RIGHT / MAIN FULL-SCREEN CHAT CANVAS */}
-      <section className="flex-1 flex flex-col h-full min-w-0 bg-[#EEF3F7]">
-        {/* Sticky Top Chat Header */}
-        <header className="bg-white border-b border-brand-line px-3 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-2 flex-shrink-0 shadow-sm">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            {/* Mobile Back Button */}
-            <button
-              type="button"
-              onClick={onClose}
-              className="md:hidden p-2 -ml-1 rounded-xl hover:bg-brand-surfaceSoft text-brand-ink flex-shrink-0"
+              className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-2 -ml-1 rounded-xl hover:bg-brand-surfaceSoft text-brand-ink font-bold text-xs flex-shrink-0 transition-colors"
               aria-label="Back to dashboard"
             >
-              <ArrowLeft className="w-5 h-5" />
+              <ArrowLeft className="w-4 h-4 sm:w-4 sm:h-4" />
+              <span className="hidden sm:inline">Back</span>
             </button>
 
             {/* Avatar */}
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-brand-primary text-white font-black text-xs sm:text-sm flex items-center justify-center flex-shrink-0 shadow-sm">
+            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-brand-primary text-white font-black text-[11px] sm:text-sm flex items-center justify-center flex-shrink-0 shadow-sm">
               {peerInitials}
             </div>
 
@@ -450,20 +365,23 @@ export const ConversationChatView: React.FC<ConversationChatViewProps> = ({
           <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
             {isTrainerViewer && onStatusChange ? (
               <select
-                value={activeQuestion.status}
-                onChange={(e) =>
-                  onStatusChange(
-                    e.target.value as "New" | "In review" | "Answered"
-                  )
-                }
+                value={activeQuestion.status || "New"}
+                onChange={(e) => {
+                  const nextStatus = e.target.value as QuestionStatus;
+                  void onStatusChange(nextStatus);
+                }}
                 aria-label="Conversation status"
-                className={`px-2.5 py-1.5 rounded-full border text-[11px] font-black outline-none cursor-pointer transition-colors ${getStatusPillStyles(
+                className={`px-2 sm:px-2.5 py-1.5 rounded-full border text-[11px] font-black outline-none cursor-pointer transition-colors max-w-[120px] sm:max-w-[180px] md:max-w-none relative z-10 ${getStatusPillStyles(
                   activeQuestion.status
                 )}`}
               >
-                <option value="New">New</option>
-                <option value="In review">In review</option>
-                <option value="Answered">Answered</option>
+                <option value="New" className="bg-white text-brand-ink">New</option>
+                <option value="In review" className="bg-white text-brand-ink">In review</option>
+                <option value="Awaiting Confirmation" className="bg-white text-brand-ink">Awaiting Confirmation</option>
+                <option value="Closed" className="bg-white text-brand-ink">Closed</option>
+                {activeQuestion.status === "Answered" && (
+                  <option value="Answered" className="bg-white text-brand-ink">Answered</option>
+                )}
               </select>
             ) : (
               <span
@@ -471,12 +389,20 @@ export const ConversationChatView: React.FC<ConversationChatViewProps> = ({
                   activeQuestion.status
                 )}`}
               >
-                {activeQuestion.status === "Answered" ? (
+                {activeQuestion.status === "Closed" ? (
+                  <Archive className="w-3 h-3" />
+                ) : activeQuestion.status === "Answered" ? (
                   <CheckCircle className="w-3 h-3" />
+                ) : activeQuestion.status === "Awaiting Confirmation" ? (
+                  <CheckCircle2 className="w-3 h-3" />
                 ) : (
                   <Clock className="w-3 h-3" />
                 )}
-                <span>{activeQuestion.status}</span>
+                <span className="truncate max-w-[125px] sm:max-w-none">
+                  {activeQuestion.status === "Awaiting Confirmation"
+                    ? "Confirm Resolution"
+                    : activeQuestion.status}
+                </span>
               </span>
             )}
 
@@ -496,18 +422,20 @@ export const ConversationChatView: React.FC<ConversationChatViewProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="hidden md:inline-flex p-2 rounded-xl border border-brand-line text-brand-muted hover:text-brand-ink hover:bg-brand-surfaceSoft transition-colors"
+              className="hidden sm:inline-flex p-2 rounded-xl border border-brand-line text-brand-muted hover:text-brand-ink hover:bg-brand-surfaceSoft transition-colors"
               title="Close chat (Esc)"
               aria-label="Close chat"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
-        </header>
+        </div>
+      </header>
 
-        {/* Collapsible Context Details Strip */}
-        {showInfoStrip && (
-          <div className="bg-white/95 border-b border-brand-line px-4 sm:px-6 py-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-brand-muted animate-fadeIn flex-shrink-0">
+      {/* Collapsible Context Details Strip */}
+      {showInfoStrip && (
+        <div className="w-full bg-white/95 border-b border-brand-line px-4 sm:px-6 py-3 animate-fadeIn flex-shrink-0">
+          <div className="max-w-5xl mx-auto w-full flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-brand-muted">
             <span className="inline-flex items-center gap-1.5 font-semibold text-brand-ink">
               <GraduationCap className="w-3.5 h-3.5 text-brand-primary" />
               <span>
@@ -528,10 +456,12 @@ export const ConversationChatView: React.FC<ConversationChatViewProps> = ({
               <span>Asked on {formatChatDate(activeQuestion.submittedAt)}</span>
             </span>
           </div>
-        )}
+        </div>
+      )}
 
-        {/* Scrollable Messaging Feed */}
-        <div className="flex-1 overflow-y-auto px-3 sm:px-6 lg:px-10 py-4 sm:py-6 space-y-3.5">
+      {/* Scrollable Messaging Feed */}
+      <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6">
+        <div className="max-w-4xl mx-auto w-full space-y-3.5">
           {/* Date & Topic Pill */}
           <div className="flex justify-center pb-1">
             <span className="px-3.5 py-1 rounded-full bg-white/90 border border-brand-line/80 text-[11px] font-bold text-brand-muted shadow-sm text-center">
@@ -649,7 +579,7 @@ export const ConversationChatView: React.FC<ConversationChatViewProps> = ({
           })}
 
           {/* Helpful hint when awaiting first reply */}
-          {timeline.length === 1 && (
+          {timeline.length === 1 && activeQuestion.status !== "Closed" && (
             <div className="flex justify-center pt-2">
               <div className="px-4 py-2 rounded-2xl bg-white/85 border border-brand-line/80 text-[11px] text-brand-muted text-center max-w-md shadow-sm">
                 {isTrainerViewer
@@ -659,71 +589,278 @@ export const ConversationChatView: React.FC<ConversationChatViewProps> = ({
             </div>
           )}
 
-          <div ref={messagesEndRef} />
-        </div>
-
-        {/* Sticky Bottom Chat Composer */}
-        <footer className="bg-white border-t border-brand-line px-3 sm:px-5 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex-shrink-0">
-          {/* Trainer Status on Send Strip */}
-          {isTrainerViewer && (
-            <div className="flex items-center justify-end gap-1.5 text-[11px] pb-2">
-              <span className="text-brand-muted font-semibold">
-                On send:
-              </span>
-              <select
-                value={sendStatusChoice}
-                onChange={(e) =>
-                  setSendStatusChoice(
-                    e.target.value as "keep" | "In review" | "Answered"
-                  )
-                }
-                aria-label="Status on send"
-                className="px-2.5 py-1 rounded-lg border border-brand-line bg-brand-surfaceSoft text-brand-ink font-bold text-[11px] outline-none"
-              >
-                <option value="Answered">Mark Answered</option>
-                <option value="In review">Keep In Review</option>
-                <option value="keep">Keep Current ({activeQuestion.status})</option>
-              </select>
+          {/* Resolution Prompt Event Pill in Timeline */}
+          {activeQuestion.status === "Awaiting Confirmation" && (
+            <div className="flex justify-center pt-2">
+              <div className="px-4 py-2 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-[11px] font-bold text-center max-w-md shadow-sm flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 flex-shrink-0" />
+                <span>
+                  Trainer marked this query as resolved · Awaiting student
+                  confirmation
+                </span>
+              </div>
             </div>
           )}
 
-          {/* Input Bar */}
-          <form onSubmit={handleSubmit} className="flex items-end gap-2">
-            <textarea
-              ref={textareaRef}
-              rows={1}
-              value={draftText}
-              onChange={(e) => {
-                setDraftText(e.target.value);
-                adjustTextareaHeight(e.target);
-              }}
-              onKeyDown={handleKeyDownTextarea}
-              placeholder={
-                isTrainerViewer
-                  ? `Message ${activeQuestion.studentName}...`
-                  : "Type your message or follow-up to the trainer..."
-              }
-              className="flex-1 px-4 py-2.5 rounded-2xl border border-brand-line bg-brand-background/50 focus:bg-white focus:border-brand-primary outline-none text-xs sm:text-sm resize-none leading-relaxed max-h-40 overflow-y-auto transition-all"
-            />
-            <button
-              type="submit"
-              disabled={isSending || !draftText.trim()}
-              aria-label="Send message"
-              className="h-10 sm:h-11 px-4 sm:px-5 rounded-2xl bg-brand-primary text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 hover:bg-brand-primary/90 transition-all shadow-sm disabled:opacity-45 flex-shrink-0"
-            >
-              <Send className="w-4 h-4 text-brand-accent" />
-              <span className="hidden sm:inline">
-                {isSending ? "Sending..." : "Send"}
-              </span>
-            </button>
-          </form>
+          {/* Closed & Student Review Feedback Card in Timeline */}
+          {activeQuestion.status === "Closed" && (
+            <div className="flex justify-center pt-3">
+              <div className="w-full max-w-md p-4 rounded-2xl bg-white border border-brand-line shadow-sm space-y-2 text-center">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-[10px] font-black uppercase tracking-wider">
+                  <Archive className="w-3 h-3" />
+                  <span>
+                    Conversation Closed
+                    {activeQuestion.closedAt
+                      ? ` · ${formatChatDate(activeQuestion.closedAt)}`
+                      : ""}
+                  </span>
+                </div>
 
-          <div className="hidden md:flex justify-between items-center pt-1.5 text-[10px] text-brand-muted px-1">
-            <span>Enter to send · Shift+Enter for new line</span>
-            <span>Press Esc to close chat</span>
-          </div>
-        </footer>
-      </section>
+                {activeQuestion.studentFeedback && (
+                  <div className="pt-1 space-y-1.5">
+                    <div className="flex items-center justify-center gap-1">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <Star
+                          key={star}
+                          className={`w-4 h-4 ${
+                            star <= activeQuestion.studentFeedback!.rating
+                              ? "fill-brand-accent text-brand-accent"
+                              : "text-brand-line"
+                          }`}
+                        />
+                      ))}
+                      <span className="ml-1.5 text-xs font-black text-brand-ink">
+                        {activeQuestion.studentFeedback.rating}/5
+                      </span>
+                    </div>
+                    {activeQuestion.studentFeedback.comment && (
+                      <p className="text-xs text-brand-ink/90 italic bg-brand-surfaceSoft px-3 py-2 rounded-xl border border-brand-line/60">
+                        &ldquo;{activeQuestion.studentFeedback.comment}&rdquo;
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div ref={messagesEndRef} />
+        </div>
+      </div>
+
+      {/* Sticky Bottom Chat Footer */}
+      <footer className="bg-white border-t border-brand-line px-3 sm:px-6 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex-shrink-0">
+        <div className="max-w-4xl mx-auto w-full">
+          {activeQuestion.status === "Closed" ? (
+            /* Read-only Closed History Footer */
+            <div className="py-2 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-brand-muted">
+              <div className="flex items-center gap-2 font-bold text-brand-ink">
+                <Archive className="w-4 h-4 text-brand-primary" />
+                <span>
+                  {isTrainerViewer
+                    ? "This query has been closed and archived with student feedback."
+                    : "This query is closed and saved in your history."}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-1.5 rounded-xl border border-brand-line text-brand-ink font-bold text-xs hover:bg-brand-surfaceSoft transition-colors"
+              >
+                Back to Dashboard
+              </button>
+            </div>
+          ) : !isTrainerViewer &&
+            activeQuestion.status === "Awaiting Confirmation" ? (
+            /* Student Confirmation Flow: Reopen vs Give Review & Close */
+            !showFeedbackForm ? (
+              <div className="py-1.5 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-indigo-50/80 border border-indigo-200">
+                  <div className="space-y-0.5">
+                    <p className="text-xs sm:text-sm font-black text-indigo-950 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 text-indigo-600 flex-shrink-0" />
+                      <span>Your trainer marked this query as resolved</span>
+                    </p>
+                    <p className="text-[11px] sm:text-xs text-indigo-900/80">
+                      Do you have any other query, or would you like to submit a
+                      review &amp; close this session?
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 flex-shrink-0 w-full sm:w-auto">
+                    <button
+                      type="button"
+                      onClick={handleReopenClick}
+                      disabled={isReopening}
+                      className="w-full sm:w-auto justify-center px-3.5 py-2.5 sm:py-2 rounded-xl border border-indigo-300 bg-white hover:bg-indigo-50 text-indigo-950 font-bold text-xs inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>{isReopening ? "Reopening..." : "Reopen Query"}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowFeedbackForm(true)}
+                      className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 rounded-xl bg-brand-primary hover:bg-brand-primary/90 text-white font-extrabold text-xs inline-flex items-center gap-1.5 transition-colors shadow-sm"
+                    >
+                      <Star className="w-3.5 h-3.5 text-brand-accent fill-brand-accent" />
+                      <span>Give Review &amp; Close</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              /* Student Star Rating + Review Form -> Auto-Close */
+              <form onSubmit={handleFeedbackFormSubmit} className="py-1 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="text-xs sm:text-sm font-black text-brand-ink">
+                      Rate Guidance &amp; Close Query
+                    </h4>
+                    <p className="text-[11px] text-brand-muted">
+                      Submitting your review will automatically close and save
+                      this query to your history.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowFeedbackForm(false)}
+                    className="text-xs font-bold text-brand-muted hover:text-brand-ink px-2.5 py-1 rounded-lg hover:bg-brand-surfaceSoft flex-shrink-0"
+                  >
+                    ← Back
+                  </button>
+                </div>
+
+                {/* Star Selector */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold text-brand-ink">
+                    Rating *:
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        key={star}
+                        type="button"
+                        onClick={() => setFeedbackRating(star)}
+                        aria-label={`Rate ${star} stars`}
+                        className="p-1.5 sm:p-1 rounded-lg hover:scale-110 transition-transform"
+                      >
+                        <Star
+                          className={`w-6 h-6 sm:w-5 sm:h-5 ${
+                            star <= feedbackRating
+                              ? "fill-brand-accent text-brand-accent"
+                              : "text-brand-line hover:text-brand-accent/60"
+                          }`}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                  <span className="text-[11px] font-bold text-brand-primary">
+                    {feedbackRating > 0
+                      ? RATING_LABELS[feedbackRating]
+                      : "Tap a star to rate"}
+                  </span>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2">
+                  <textarea
+                    rows={2}
+                    value={feedbackComment}
+                    onChange={(e) => setFeedbackComment(e.target.value)}
+                    placeholder="Share your feedback or review about how helpful the guidance was (optional)..."
+                    className="flex-1 px-3.5 py-2 rounded-xl border border-brand-line bg-brand-background/50 focus:bg-white focus:border-brand-primary outline-none text-base sm:text-sm resize-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={feedbackRating < 1 || isSubmittingFeedback}
+                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition-colors shadow-sm disabled:opacity-45 flex-shrink-0"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>
+                      {isSubmittingFeedback
+                        ? "Closing..."
+                        : "Submit Feedback & Close"}
+                    </span>
+                  </button>
+                </div>
+              </form>
+            )
+          ) : (
+            /* Regular Active Chat Composer */
+            <>
+              {/* Trainer Resolution Action Bar */}
+              {isTrainerViewer && (
+                <div className="flex items-center justify-end gap-2 pb-2">
+                  {activeQuestion.status === "Awaiting Confirmation" ? (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-[11px] font-bold">
+                      <Clock className="w-3.5 h-3.5 text-indigo-600 flex-shrink-0" />
+                      <span>
+                        Marked as resolved · Waiting for student response
+                      </span>
+                    </span>
+                  ) : (
+                    onMarkResolved && (
+                      <button
+                        type="button"
+                        onClick={handleMarkResolvedClick}
+                        disabled={isMarkingResolved}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-extrabold text-[11px] inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>
+                          {isMarkingResolved
+                            ? "Marking resolved..."
+                            : "Mark as resolved"}
+                        </span>
+                      </button>
+                    )
+                  )}
+                </div>
+              )}
+
+              {/* Input Bar */}
+              <form onSubmit={handleSubmit} className="flex items-end gap-2">
+                <textarea
+                  ref={textareaRef}
+                  rows={1}
+                  value={draftText}
+                  onChange={(e) => {
+                    setDraftText(e.target.value);
+                    adjustTextareaHeight(e.target);
+                  }}
+                  onKeyDown={handleKeyDownTextarea}
+                  placeholder={
+                    isTrainerViewer
+                      ? `Message ${activeQuestion.studentName}...`
+                      : "Type your message or follow-up to the trainer..."
+                  }
+                  className="flex-1 px-4 py-2.5 rounded-2xl border border-brand-line bg-brand-background/50 focus:bg-white focus:border-brand-primary outline-none text-base sm:text-sm resize-none leading-relaxed max-h-40 overflow-y-auto transition-all"
+                />
+                <button
+                  type="submit"
+                  disabled={isSending || !draftText.trim()}
+                  aria-label="Send message"
+                  className="h-10 sm:h-11 px-4 sm:px-5 rounded-2xl bg-brand-primary text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 hover:bg-brand-primary/90 transition-all shadow-sm disabled:opacity-45 flex-shrink-0"
+                >
+                  <Send className="w-4 h-4 text-brand-accent" />
+                  <span className="hidden sm:inline">
+                    {isSending ? "Sending..." : "Send"}
+                  </span>
+                </button>
+              </form>
+
+              <div className="hidden md:flex justify-between items-center pt-1.5 text-[10px] text-brand-muted px-1">
+                <span>Enter to send · Shift+Enter for new line</span>
+                <span>Press Esc to close chat</span>
+              </div>
+            </>
+          )}
+        </div>
+      </footer>
     </div>
   );
+
+  return typeof document !== "undefined"
+    ? createPortal(chatContent, document.body)
+    : null;
 };

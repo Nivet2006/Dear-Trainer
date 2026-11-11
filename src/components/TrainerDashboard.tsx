@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
-import { QuestionSubmission, ConversationMessage } from "../data/knowledge";
+import { QuestionSubmission, QuestionStatus, ConversationMessage } from "../data/knowledge";
 import {
   updateQuestionStatusAndAnswer,
   addMessageToStoredQuestion,
@@ -22,11 +22,14 @@ import {
   Sparkles,
   Download,
   CheckCircle,
+  CheckCircle2,
   Clock,
   X,
   ShieldCheck,
   UserPlus,
   Trash2,
+  Star,
+  Archive,
 } from "lucide-react";
 
 function extractUniqueFieldValues(
@@ -103,7 +106,12 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
 
   const newCount = questions.filter((q) => q.status === "New").length;
   const inReviewCount = questions.filter((q) => q.status === "In review").length;
-  const answeredCount = questions.filter((q) => q.status === "Answered").length;
+  const awaitingCount = questions.filter(
+    (q) => q.status === "Awaiting Confirmation"
+  ).length;
+  const closedCount = questions.filter(
+    (q) => q.status === "Closed" || q.status === "Answered"
+  ).length;
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -114,45 +122,58 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
     setSelectedQuestionId(q.id);
   };
 
-  const handleSendTrainerMessage = async (
-    text: string,
-    nextStatus?: "New" | "In review" | "Answered"
+  const applyQuestionPatch = async (
+    target: QuestionSubmission,
+    patch: Partial<QuestionSubmission>,
+    successToast: string
   ) => {
+    const nowIso = new Date().toISOString();
+    const enrichedPatch: Partial<QuestionSubmission> = {
+      ...patch,
+      ...(patch.trainerAnswer ? { answeredAt: target.answeredAt || nowIso } : {}),
+      ...(patch.status === "Awaiting Confirmation"
+        ? { resolutionRequestedAt: nowIso }
+        : {}),
+      ...(patch.status === "Closed" ? { closedAt: nowIso } : {}),
+    };
+
+    // Instant optimistic update so controlled UI inputs (e.g. status <select>) respond immediately
+    updateQuestionStatusAndAnswer(target.id, enrichedPatch, target);
+    onQuestionsChange(
+      questions.map((q) => (q.id === target.id ? { ...q, ...enrichedPatch } : q))
+    );
+    showToast(successToast);
+
+    try {
+      await updateQuestionInFirestore(target.id, patch);
+    } catch (e) {
+      const err = e as { code?: string; message?: string };
+      console.warn("Firestore update notice (local storage preserved):", err?.code, err?.message);
+      if (err?.code === "permission-denied") {
+        showToast("Updated locally — Firebase rejected write (check Firestore Rules).");
+      }
+    }
+  };
+
+  const handleSendTrainerMessage = async (text: string) => {
     if (!selectedQuestion) return;
-    const resolvedStatus = nextStatus || selectedQuestion.status;
+    // Automatically move New or Awaiting Confirmation conversations into active 'In review'
+    const resolvedStatus: QuestionStatus =
+      selectedQuestion.status === "New" ||
+      selectedQuestion.status === "Awaiting Confirmation"
+        ? "In review"
+        : selectedQuestion.status;
+
     const isFirstTrainerReply =
       !selectedQuestion.trainerAnswer &&
       (!selectedQuestion.messages || selectedQuestion.messages.length === 0);
 
     if (isFirstTrainerReply) {
-      try {
-        await updateQuestionInFirestore(selectedQuestion.id, {
-          trainerAnswer: text,
-          status: resolvedStatus,
-        });
-      } catch (e) {
-        console.warn("Firestore update notice (local storage preserved):", e);
-      }
-
-      updateQuestionStatusAndAnswer(selectedQuestion.id, {
-        trainerAnswer: text,
-        status: resolvedStatus,
-      });
-
-      const nowIso = new Date().toISOString();
-      onQuestionsChange(
-        questions.map((q) =>
-          q.id === selectedQuestion.id
-            ? {
-                ...q,
-                trainerAnswer: text,
-                answeredAt: nowIso,
-                status: resolvedStatus,
-              }
-            : q
-        )
+      await applyQuestionPatch(
+        selectedQuestion,
+        { trainerAnswer: text, status: resolvedStatus },
+        "Guidance sent & synced to Firebase!"
       );
-      showToast("Guidance sent & synced to Firebase!");
       return;
     }
 
@@ -164,17 +185,12 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
       sentAt: new Date().toISOString(),
     };
 
-    try {
-      await addMessageToQuestionInFirestore(
-        selectedQuestion.id,
-        newMsg,
-        resolvedStatus
-      );
-    } catch (e) {
-      console.warn("Firestore message notice (local storage preserved):", e);
-    }
-
-    addMessageToStoredQuestion(selectedQuestion.id, newMsg, resolvedStatus);
+    addMessageToStoredQuestion(
+      selectedQuestion.id,
+      newMsg,
+      resolvedStatus,
+      selectedQuestion
+    );
 
     onQuestionsChange(
       questions.map((q) =>
@@ -188,58 +204,44 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
       )
     );
     showToast("Message sent to student!");
-  };
-
-  const handleStatusChange = async (
-    newStatus: "New" | "In review" | "Answered"
-  ) => {
-    if (!selectedQuestion) return;
 
     try {
-      await updateQuestionInFirestore(selectedQuestion.id, {
-        status: newStatus,
-      });
+      await addMessageToQuestionInFirestore(
+        selectedQuestion.id,
+        newMsg,
+        resolvedStatus
+      );
     } catch (e) {
-      console.warn("Firestore status notice (local storage preserved):", e);
+      const err = e as { code?: string; message?: string };
+      console.warn("Firestore message notice (local storage preserved):", err?.code, err?.message);
     }
+  };
 
-    updateQuestionStatusAndAnswer(selectedQuestion.id, { status: newStatus });
-
-    onQuestionsChange(
-      questions.map((q) =>
-        q.id === selectedQuestion.id ? { ...q, status: newStatus } : q
-      )
+  const handleStatusChange = async (newStatus: QuestionStatus) => {
+    if (!selectedQuestion) return;
+    await applyQuestionPatch(
+      selectedQuestion,
+      { status: newStatus },
+      `Status updated to ${newStatus}.`
     );
-    showToast(`Status updated to ${newStatus}.`);
+  };
+
+  const handleMarkResolved = async () => {
+    if (!selectedQuestion) return;
+    await applyQuestionPatch(
+      selectedQuestion,
+      { status: "Awaiting Confirmation" },
+      "Marked as resolved! Student asked to confirm or submit feedback."
+    );
   };
 
   const handleEditInitialAnswer = async (newText: string) => {
     if (!selectedQuestion) return;
-
-    try {
-      await updateQuestionInFirestore(selectedQuestion.id, {
-        trainerAnswer: newText,
-      });
-    } catch (e) {
-      console.warn("Firestore edit notice (local storage preserved):", e);
-    }
-
-    updateQuestionStatusAndAnswer(selectedQuestion.id, {
-      trainerAnswer: newText,
-    });
-
-    onQuestionsChange(
-      questions.map((q) =>
-        q.id === selectedQuestion.id
-          ? {
-              ...q,
-              trainerAnswer: newText,
-              answeredAt: q.answeredAt || new Date().toISOString(),
-            }
-          : q
-      )
+    await applyQuestionPatch(
+      selectedQuestion,
+      { trainerAnswer: newText },
+      "Trainer guidance updated!"
     );
-    showToast("Trainer guidance updated!");
   };
 
   const handleAddAdminEmail = async (e: React.FormEvent) => {
@@ -306,50 +308,50 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
     <div className="space-y-6">
       {/* Toast */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-[60] px-5 py-3 rounded-2xl bg-brand-primary text-white text-xs font-bold shadow-2xl flex items-center gap-2 animate-fadeIn border border-white/20">
-          <Sparkles className="w-4 h-4 text-brand-accent" />
+        <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-[110] px-4 sm:px-5 py-3 rounded-2xl bg-brand-primary text-white text-xs font-bold shadow-2xl flex items-center gap-2 animate-fadeIn border border-white/20">
+          <Sparkles className="w-4 h-4 text-brand-accent flex-shrink-0" />
           <span>{toastMessage}</span>
         </div>
       )}
 
       {/* Header and Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl sm:text-3xl font-black text-brand-ink tracking-tight">
             Trainer Dashboard
           </h2>
-          <p className="text-brand-muted text-sm mt-1">
+          <p className="text-brand-muted text-xs sm:text-sm mt-1">
             Review live student soft-skills doubts, draft personalized drills, and manage response queues.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={() => setShowAdminModal(true)}
-            className="px-3.5 py-2 rounded-xl border border-brand-line bg-white hover:bg-brand-surfaceSoft text-brand-ink font-bold text-xs flex items-center gap-1.5 transition-all shadow-sm"
+            className="flex-1 sm:flex-initial justify-center px-3.5 py-2.5 sm:py-2 rounded-xl border border-brand-line bg-white hover:bg-brand-surfaceSoft text-brand-ink font-bold text-xs flex items-center gap-1.5 transition-all shadow-sm whitespace-nowrap"
             title="Manage authorized trainer emails"
           >
-            <UserPlus className="w-3.5 h-3.5 text-brand-primary" />
+            <UserPlus className="w-3.5 h-3.5 text-brand-primary flex-shrink-0" />
             <span>Manage Trainers ({adminEmails.length})</span>
           </button>
 
           <button
             type="button"
             onClick={handleExportJSON}
-            className="px-3.5 py-2 rounded-xl border border-brand-line bg-white hover:bg-brand-surfaceSoft text-brand-ink font-bold text-xs flex items-center gap-1.5 transition-all shadow-sm"
+            className="flex-1 sm:flex-initial justify-center px-3.5 py-2.5 sm:py-2 rounded-xl border border-brand-line bg-white hover:bg-brand-surfaceSoft text-brand-ink font-bold text-xs flex items-center gap-1.5 transition-all shadow-sm whitespace-nowrap"
             title="Download data backup"
           >
-            <Download className="w-3.5 h-3.5 text-brand-muted" />
+            <Download className="w-3.5 h-3.5 text-brand-muted flex-shrink-0" />
             <span>Export JSON</span>
           </button>
         </div>
       </div>
 
       {/* Metrics Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-brand-line shadow-sm">
-          <div className="text-xs font-bold text-brand-muted uppercase tracking-wider mb-1">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
+        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-brand-line shadow-sm col-span-2 sm:col-span-4 lg:col-span-1">
+          <div className="text-[11px] sm:text-xs font-bold text-brand-muted uppercase tracking-wider mb-1">
             Total Queries
           </div>
           <div className="text-2xl sm:text-3xl font-black text-brand-ink">
@@ -358,9 +360,9 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
         </div>
 
         <div className="bg-white p-4 sm:p-5 rounded-2xl border border-brand-line shadow-sm">
-          <div className="text-xs font-bold text-amber-700 uppercase tracking-wider mb-1 flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-amber-500" />
-            <span>New</span>
+          <div className="text-[11px] sm:text-xs font-bold text-amber-700 uppercase tracking-wider mb-1 flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-amber-500 flex-shrink-0" />
+            <span className="truncate">New</span>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-amber-600">
             {newCount}
@@ -368,9 +370,9 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
         </div>
 
         <div className="bg-white p-4 sm:p-5 rounded-2xl border border-brand-line shadow-sm">
-          <div className="text-xs font-bold text-blue-700 uppercase tracking-wider mb-1 flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-blue-500" />
-            <span>In Review</span>
+          <div className="text-[11px] sm:text-xs font-bold text-blue-700 uppercase tracking-wider mb-1 flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-blue-500 flex-shrink-0" />
+            <span className="truncate">In Review</span>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-blue-600">
             {inReviewCount}
@@ -378,27 +380,37 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
         </div>
 
         <div className="bg-white p-4 sm:p-5 rounded-2xl border border-brand-line shadow-sm">
-          <div className="text-xs font-bold text-emerald-700 uppercase tracking-wider mb-1 flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-emerald-500" />
-            <span>Answered</span>
+          <div className="text-[11px] sm:text-xs font-bold text-indigo-700 uppercase tracking-wider mb-1 flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-indigo-500 flex-shrink-0" />
+            <span className="truncate">Awaiting Confirm</span>
+          </div>
+          <div className="text-2xl sm:text-3xl font-black text-indigo-600">
+            {awaitingCount}
+          </div>
+        </div>
+
+        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-brand-line shadow-sm">
+          <div className="text-[11px] sm:text-xs font-bold text-emerald-700 uppercase tracking-wider mb-1 flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0" />
+            <span className="truncate">Closed</span>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-emerald-600">
-            {answeredCount}
+            {closedCount}
           </div>
         </div>
       </div>
 
       {/* Filters Bar */}
-      <div className="bg-white p-4 rounded-2xl border border-brand-line space-y-3 sm:space-y-0 sm:flex sm:items-center sm:gap-3">
+      <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-brand-line grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-12 gap-2.5 sm:gap-3">
         {/* Search */}
-        <div className="relative flex-1">
+        <div className="relative sm:col-span-3 lg:col-span-5">
           <Search className="w-4 h-4 text-brand-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search student name, email, or query text..."
-            className="w-full pl-10 pr-4 py-2 rounded-xl border border-brand-line text-xs sm:text-sm focus:border-brand-primary outline-none"
+            className="w-full pl-10 pr-4 py-2.5 sm:py-2 rounded-xl border border-brand-line text-base sm:text-sm focus:border-brand-primary outline-none"
           />
         </div>
 
@@ -406,7 +418,8 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
         <select
           value={selectedDept}
           onChange={(e) => setSelectedDept(e.target.value)}
-          className="px-3 py-2 rounded-xl border border-brand-line text-xs bg-white text-brand-ink outline-none"
+          aria-label="Filter by department"
+          className="w-full min-w-0 lg:col-span-3 px-3 py-2.5 sm:py-2 rounded-xl border border-brand-line text-base sm:text-xs bg-white text-brand-ink outline-none"
         >
           <option value="All">All Departments</option>
           {availableDepartments.map((deptName) => (
@@ -420,7 +433,8 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
         <select
           value={selectedTopic}
           onChange={(e) => setSelectedTopic(e.target.value)}
-          className="px-3 py-2 rounded-xl border border-brand-line text-xs bg-white text-brand-ink outline-none"
+          aria-label="Filter by topic"
+          className="w-full min-w-0 lg:col-span-2 px-3 py-2.5 sm:py-2 rounded-xl border border-brand-line text-base sm:text-xs bg-white text-brand-ink outline-none"
         >
           <option value="All">All Topics</option>
           {availableTopics.map((topicName) => (
@@ -434,12 +448,17 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
         <select
           value={selectedStatus}
           onChange={(e) => setSelectedStatus(e.target.value)}
-          className="px-3 py-2 rounded-xl border border-brand-line text-xs bg-white text-brand-ink outline-none"
+          aria-label="Filter by status"
+          className="w-full min-w-0 lg:col-span-2 px-3 py-2.5 sm:py-2 rounded-xl border border-brand-line text-base sm:text-xs bg-white text-brand-ink outline-none"
         >
           <option value="All">All Statuses</option>
           <option value="New">New</option>
           <option value="In review">In review</option>
-          <option value="Answered">Answered</option>
+          <option value="Awaiting Confirmation">Awaiting Confirmation</option>
+          <option value="Closed">Closed</option>
+          {questions.some((q) => q.status === "Answered") && (
+            <option value="Answered">Answered</option>
+          )}
         </select>
       </div>
 
@@ -456,31 +475,39 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
           filteredQuestions.map((q) => {
             const isNew = q.status === "New";
             const isInReview = q.status === "In review";
+            const isAwaiting = q.status === "Awaiting Confirmation";
+            const isClosed = q.status === "Closed";
             const isAnswered = q.status === "Answered";
 
             return (
               <div
                 key={q.id}
                 onClick={() => handleOpenQuestion(q)}
-                className="bg-white p-5 sm:p-6 rounded-2xl border border-brand-line hover:border-brand-primary hover:shadow-md transition-all cursor-pointer space-y-3 group"
+                className="bg-white p-4 sm:p-6 rounded-2xl border border-brand-line hover:border-brand-primary hover:shadow-md transition-all cursor-pointer space-y-3 group"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex items-center gap-x-2 gap-y-1 flex-wrap min-w-0">
                     <span className="font-black text-brand-ink text-sm sm:text-base group-hover:text-brand-primary transition-colors">
                       {q.studentName}
                     </span>
-                    <span className="text-xs text-brand-muted">·</span>
+                    <span className="text-xs text-brand-muted hidden sm:inline">·</span>
                     <span className="text-xs text-brand-muted font-medium">
                       {q.department} ({q.semester} sem)
                     </span>
-                    <span className="text-xs text-brand-muted">·</span>
+                    <span className="text-xs text-brand-muted hidden sm:inline">·</span>
                     <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-brand-surfaceSoft text-brand-muted">
                       {q.topic}
                     </span>
                   </div>
 
                   {/* Status Badge */}
-                  <div>
+                  <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+                    {q.studentFeedback && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-50 text-amber-900 border border-amber-200">
+                        <Star className="w-3 h-3 fill-brand-accent text-brand-accent" />
+                        <span>{q.studentFeedback.rating}/5</span>
+                      </span>
+                    )}
                     {isNew && (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-black bg-amber-100 text-amber-800">
                         <span className="w-1.5 h-1.5 rounded-full bg-amber-600 animate-pulse" />
@@ -491,6 +518,18 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-black bg-blue-100 text-blue-800">
                         <Clock className="w-3 h-3" />
                         <span>In review</span>
+                      </span>
+                    )}
+                    {isAwaiting && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-black bg-indigo-100 text-indigo-800">
+                        <CheckCircle2 className="w-3 h-3" />
+                        <span>Awaiting Confirmation</span>
+                      </span>
+                    )}
+                    {isClosed && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-black bg-slate-100 text-slate-700">
+                        <Archive className="w-3 h-3" />
+                        <span>Closed</span>
                       </span>
                     )}
                     {isAnswered && (
@@ -514,10 +553,19 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
                   </div>
                 )}
 
-                <div className="flex items-center justify-between text-[11px] text-brand-muted pt-1 border-t border-brand-line/50">
-                  <span>Contact: {q.collegeEmail}</span>
-                  <span className="font-bold text-brand-primary group-hover:underline">
-                    {q.trainerAnswer || (q.messages && q.messages.length > 0)
+                {/* Student Review snippet if closed with feedback */}
+                {q.studentFeedback?.comment && (
+                  <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200/70 text-amber-950 text-xs line-clamp-1">
+                    <strong>Student Review:</strong> &ldquo;{q.studentFeedback.comment}&rdquo;
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-brand-muted pt-1.5 border-t border-brand-line/50">
+                  <span className="truncate max-w-full">Contact: {q.collegeEmail}</span>
+                  <span className="font-bold text-brand-primary group-hover:underline flex-shrink-0">
+                    {isClosed
+                      ? "View History →"
+                      : q.trainerAnswer || (q.messages && q.messages.length > 0)
                       ? `Open Chat (${(q.messages?.length || 0) + (q.trainerAnswer ? 1 : 0) + 1}) →`
                       : "Reply in Chat →"}
                   </span>
@@ -533,29 +581,29 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
         <ConversationChatView
           viewerRole="trainer"
           activeQuestion={selectedQuestion}
-          threads={filteredQuestions.length > 0 ? filteredQuestions : questions}
-          onSelectThread={(id) => setSelectedQuestionId(id)}
           onClose={() => setSelectedQuestionId(null)}
           onSendMessage={handleSendTrainerMessage}
           onStatusChange={handleStatusChange}
           onEditInitialAnswer={handleEditInitialAnswer}
+          onMarkResolved={handleMarkResolved}
         />
       )}
 
       {/* Admin Email Management Modal */}
       {showAdminModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-brand-line relative max-h-[90vh] overflow-y-auto space-y-5">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/50 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl max-w-lg w-full p-5 sm:p-8 shadow-2xl border border-brand-line relative max-h-[92dvh] overflow-y-auto space-y-5">
             <button
               onClick={() => setShowAdminModal(false)}
-              className="absolute top-5 right-5 p-2 rounded-full hover:bg-brand-surfaceSoft text-brand-muted"
+              className="absolute top-4 right-4 sm:top-5 sm:right-5 p-2 rounded-full hover:bg-brand-surfaceSoft text-brand-muted"
+              aria-label="Close modal"
             >
               <X className="w-5 h-5" />
             </button>
 
-            <div>
+            <div className="pr-8">
               <div className="flex items-center gap-2 mb-1">
-                <ShieldCheck className="w-5 h-5 text-brand-accent" />
+                <ShieldCheck className="w-5 h-5 text-brand-accent flex-shrink-0" />
                 <h3 className="text-lg font-black text-brand-ink">
                   Authorized Trainer Access
                 </h3>
@@ -570,19 +618,19 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
               <label className="text-xs font-bold text-brand-ink block">
                 Authorize New Trainer Email
               </label>
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="email"
                   required
                   value={newAdminEmail}
                   onChange={(e) => setNewAdminEmail(e.target.value)}
                   placeholder="e.g. mentor@gcem.edu.in"
-                  className="flex-1 px-4 py-2.5 rounded-xl border border-brand-line text-xs sm:text-sm focus:border-brand-primary outline-none"
+                  className="flex-1 px-4 py-2.5 rounded-xl border border-brand-line text-base sm:text-sm focus:border-brand-primary outline-none"
                 />
                 <button
                   type="submit"
                   disabled={isAddingAdmin || !newAdminEmail.trim()}
-                  className="px-4 py-2.5 rounded-xl bg-brand-primary text-white font-bold text-xs flex items-center gap-1.5 hover:bg-brand-primary/90 transition-all disabled:opacity-50"
+                  className="w-full sm:w-auto justify-center px-4 py-2.5 rounded-xl bg-brand-primary text-white font-bold text-xs flex items-center gap-1.5 hover:bg-brand-primary/90 transition-all disabled:opacity-50"
                 >
                   <UserPlus className="w-3.5 h-3.5 text-brand-accent" />
                   <span>{isAddingAdmin ? "Adding..." : "Authorize"}</span>

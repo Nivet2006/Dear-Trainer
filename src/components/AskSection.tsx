@@ -4,8 +4,7 @@ import React, { useState, useEffect } from "react";
 import { DEPARTMENTS, SEMESTERS, TOPICS, TopicItem, QuestionSubmission } from "../data/knowledge";
 import { saveQuestionSubmission } from "../lib/storage";
 import { addQuestionToFirestore } from "../lib/firestore";
-import { generateTrainerDraft } from "../lib/ai-engine";
-import { Send, CheckCircle2, AlertCircle, Sparkles, Shield, Info } from "lucide-react";
+import { Send, CheckCircle2, AlertCircle, Shield, Info } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
 interface AskSectionProps {
@@ -38,8 +37,6 @@ export const AskSection: React.FC<AskSectionProps> = ({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedSuccess, setSubmittedSuccess] = useState<QuestionSubmission | null>(null);
-  const [showAiPreview, setShowAiPreview] = useState(false);
-  const [aiPreviewText, setAiPreviewText] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
 
   useEffect(() => {
@@ -131,33 +128,11 @@ export const AskSection: React.FC<AskSectionProps> = ({
         topic: "",
         question: "",
       });
-      setShowAiPreview(false);
     } catch {
       setErrorMessage("Failed to save submission. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
-  };
-
-  const handleTriggerAiPreview = () => {
-    if (formData.question.trim().length < 5) {
-      setErrorMessage("Type a few words about your question first to preview AI guidance.");
-      return;
-    }
-    const mockSubmission: QuestionSubmission = {
-      id: "preview",
-      studentName: formData.studentName || "Student",
-      collegeEmail: formData.collegeEmail || "student@gcem.edu.in",
-      department: formData.department || "Engineering",
-      semester: formData.semester || "Undergraduate",
-      topic: formData.topic || "Communication Skills",
-      question: formData.question,
-      status: "New",
-      submittedAt: new Date().toISOString(),
-    };
-    const draft = generateTrainerDraft(mockSubmission);
-    setAiPreviewText(draft);
-    setShowAiPreview(true);
   };
 
   return (
@@ -171,25 +146,25 @@ export const AskSection: React.FC<AskSectionProps> = ({
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
         {/* Main Form */}
-        <div className="lg:col-span-8 bg-white p-6 sm:p-8 rounded-3xl border border-brand-line shadow-sm">
-          <h3 className="text-xl font-black text-brand-ink mb-1">What&apos;s on your mind?</h3>
-          <p className="text-brand-muted text-xs sm:text-sm mb-6">
+        <div className="lg:col-span-8 bg-white p-4 sm:p-8 rounded-2xl sm:rounded-3xl border border-brand-line shadow-sm">
+          <h3 className="text-lg sm:text-xl font-black text-brand-ink mb-1">What&apos;s on your mind?</h3>
+          <p className="text-brand-muted text-xs sm:text-sm mb-5 sm:mb-6">
             Tell us what you are finding difficult. Add context so your trainer can prepare targeted advice.
           </p>
 
           {errorMessage && (
-            <div className="p-4 mb-6 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs sm:text-sm flex items-center gap-2">
+            <div className="p-3.5 sm:p-4 mb-5 sm:mb-6 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs sm:text-sm flex items-center gap-2">
               <AlertCircle className="w-4 h-4 flex-shrink-0" />
               <span>{errorMessage}</span>
             </div>
           )}
 
           {submittedSuccess ? (
-            <div className="p-6 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 space-y-3 animate-fadeIn">
+            <div className="p-5 sm:p-6 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 space-y-3 animate-fadeIn">
               <div className="flex items-center gap-2 font-black text-base">
-                <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
                 <span>Question Submitted Successfully!</span>
               </div>
               <p className="text-xs sm:text-sm leading-relaxed">
@@ -200,7 +175,7 @@ export const AskSection: React.FC<AskSectionProps> = ({
                 <button
                   type="button"
                   onClick={() => setSubmittedSuccess(null)}
-                  className="px-4 py-2 rounded-xl bg-emerald-700 text-white font-bold text-xs hover:bg-emerald-800 transition-colors"
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-emerald-700 text-white font-bold text-xs hover:bg-emerald-800 transition-colors"
                 >
                   Ask Another Question
                 </button>
@@ -219,15 +194,15 @@ export const AskSection: React.FC<AskSectionProps> = ({
                     required
                     value={formData.studentName}
                     onChange={(e) => setFormData({ ...formData, studentName: e.target.value })}
-                    placeholder="e.g. Aditi Rao"
-                    className="w-full px-4 py-3 rounded-xl border border-brand-line bg-brand-background/40 focus:bg-white focus:border-brand-primary outline-none text-sm transition-all"
+                    placeholder="Nived Shaji"
+                    className="w-full px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-xl border border-brand-line bg-brand-background/40 focus:bg-white focus:border-brand-primary outline-none text-base sm:text-sm transition-all"
                   />
                 </div>
 
                 {/* College Email */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-brand-ink uppercase tracking-wider">
-                    College Email *
+                    Email ID *
                   </label>
                   <input
                     type="email"
@@ -235,7 +210,7 @@ export const AskSection: React.FC<AskSectionProps> = ({
                     value={formData.collegeEmail}
                     onChange={(e) => setFormData({ ...formData, collegeEmail: e.target.value })}
                     placeholder="name@gcem.edu.in"
-                    className="w-full px-4 py-3 rounded-xl border border-brand-line bg-brand-background/40 focus:bg-white focus:border-brand-primary outline-none text-sm transition-all"
+                    className="w-full px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-xl border border-brand-line bg-brand-background/40 focus:bg-white focus:border-brand-primary outline-none text-base sm:text-sm transition-all"
                   />
                 </div>
               </div>
@@ -250,7 +225,7 @@ export const AskSection: React.FC<AskSectionProps> = ({
                     required
                     value={formData.department}
                     onChange={(e) => setFormData({ ...formData, department: e.target.value })}
-                    className="w-full px-4 py-3 rounded-xl border border-brand-line bg-brand-background/40 focus:bg-white focus:border-brand-primary outline-none text-sm transition-all"
+                    className="w-full px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-xl border border-brand-line bg-brand-background/40 focus:bg-white focus:border-brand-primary outline-none text-base sm:text-sm transition-all"
                   >
                     <option value="">Select your department</option>
                     {activeDepartments.map((dept) => (
@@ -270,7 +245,7 @@ export const AskSection: React.FC<AskSectionProps> = ({
                     required
                     value={formData.semester}
                     onChange={(e) => setFormData({ ...formData, semester: e.target.value })}
-                    className="w-full px-4 py-3 rounded-xl border border-brand-line bg-brand-background/40 focus:bg-white focus:border-brand-primary outline-none text-sm transition-all"
+                    className="w-full px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-xl border border-brand-line bg-brand-background/40 focus:bg-white focus:border-brand-primary outline-none text-base sm:text-sm transition-all"
                   >
                     <option value="">Select semester</option>
                     {activeSemesters.map((sem) => (
@@ -291,7 +266,7 @@ export const AskSection: React.FC<AskSectionProps> = ({
                   required
                   value={formData.topic}
                   onChange={(e) => setFormData({ ...formData, topic: e.target.value })}
-                  className="w-full px-4 py-3 rounded-xl border border-brand-line bg-brand-background/40 focus:bg-white focus:border-brand-primary outline-none text-sm transition-all"
+                  className="w-full px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-xl border border-brand-line bg-brand-background/40 focus:bg-white focus:border-brand-primary outline-none text-base sm:text-sm transition-all"
                 >
                   <option value="">Select a soft-skills area</option>
                   {activeTopics.map((topic) => (
@@ -313,7 +288,7 @@ export const AskSection: React.FC<AskSectionProps> = ({
                   value={formData.question}
                   onChange={(e) => setFormData({ ...formData, question: e.target.value })}
                   placeholder="Example: I know the technical concepts, but during presentations or vivas my voice shakes and I forget key points. How can I practice to stay calm?"
-                  className="w-full p-4 rounded-xl border border-brand-line bg-brand-background/40 focus:bg-white focus:border-brand-primary outline-none text-sm transition-all resize-y"
+                  className="w-full p-3.5 sm:p-4 rounded-xl border border-brand-line bg-brand-background/40 focus:bg-white focus:border-brand-primary outline-none text-base sm:text-sm transition-all resize-y"
                 />
                 <span className="text-[11px] text-brand-muted block">
                   Include context (e.g., viva, seminar, placements) and what you have tried so far.
@@ -328,7 +303,7 @@ export const AskSection: React.FC<AskSectionProps> = ({
                 </div>
               </div>
 
-              {/* Action Buttons */}
+              {/* Action Button */}
               <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
                 <button
                   type="submit"
@@ -338,48 +313,14 @@ export const AskSection: React.FC<AskSectionProps> = ({
                   <Send className="w-4 h-4 text-brand-accent" />
                   <span>{isSubmitting ? "Submitting..." : "Submit Question to Trainer →"}</span>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={handleTriggerAiPreview}
-                  className="px-5 py-3.5 rounded-xl border border-brand-line bg-white hover:bg-brand-secondary/40 text-brand-primary font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all"
-                >
-                  <Sparkles className="w-4 h-4 text-brand-accent" />
-                  <span>Preview AI Guidance Drill</span>
-                </button>
               </div>
             </form>
-          )}
-
-          {/* AI Instant Preview Drawer/Box */}
-          {showAiPreview && (
-            <div className="mt-6 p-5 rounded-2xl bg-amber-50/70 border border-amber-200/80 text-brand-ink space-y-3 animate-fadeIn">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-amber-900 font-extrabold text-xs uppercase tracking-wider">
-                  <Sparkles className="w-4 h-4 text-brand-accent" />
-                  <span>Instant AI Co-Pilot Recommendation (Based on GCEM Knowledge Base)</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowAiPreview(false)}
-                  className="text-xs text-amber-800 font-bold hover:underline"
-                >
-                  Close
-                </button>
-              </div>
-              <div className="text-xs leading-relaxed whitespace-pre-line bg-white p-4 rounded-xl border border-amber-200/60 max-h-72 overflow-y-auto">
-                {aiPreviewText}
-              </div>
-              <div className="text-[11px] text-amber-800/80">
-                💡 <em>Note: Submitting this form sends your question to your college trainer for human review.</em>
-              </div>
-            </div>
           )}
         </div>
 
         {/* Sidebar Guidance */}
-        <div className="lg:col-span-4 space-y-5">
-          <div className="bg-brand-secondary text-brand-primary p-6 rounded-3xl space-y-4">
+        <div className="lg:col-span-4 space-y-4 sm:space-y-5">
+          <div className="bg-brand-secondary text-brand-primary p-5 sm:p-6 rounded-2xl sm:rounded-3xl space-y-4">
             <h4 className="font-black text-base tracking-tight flex items-center gap-2">
               <Info className="w-4 h-4" />
               <span>A little guidance before you ask</span>
