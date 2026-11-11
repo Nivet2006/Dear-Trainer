@@ -39,6 +39,25 @@ export interface QuestionSubmission {
   messages?: ConversationMessage[];
 }
 
+export type StudentMappingSource = "csv" | "google-mapper" | "trainer";
+
+export interface StudentRecord {
+  id: string;
+  fullName: string;
+  department: string;
+  semester: string;
+  usn: string;
+  emailId: string;
+  googleUid?: string;
+  googleDisplayName?: string;
+  googlePhotoUrl?: string;
+  isMapped: boolean;
+  mappedAt?: string;
+  mappingSource?: StudentMappingSource;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export interface TopicItem {
   id: string;
   name: string;

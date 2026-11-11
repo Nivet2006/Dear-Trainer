@@ -16,7 +16,7 @@ interface AuthContextType {
   loading: boolean;
   isSigningIn: boolean;
   isTrainer: boolean;
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: () => Promise<User | null>;
   logOut: () => Promise<void>;
 }
 
@@ -25,7 +25,7 @@ const AuthContext = createContext<AuthContextType>({
   loading: true,
   isSigningIn: false,
   isTrainer: false,
-  signInWithGoogle: async () => {},
+  signInWithGoogle: async () => null,
   logOut: async () => {},
 });
 
@@ -58,12 +58,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     isAuthorizedTrainer(normalizedUserEmail) ||
     adminEmails.some((e) => e.trim().toLowerCase() === normalizedUserEmail);
 
-  const signInWithGoogle = async () => {
-    if (isSigningIn) return; // Prevent duplicate concurrent popups
+  const signInWithGoogle = async (): Promise<User | null> => {
+    if (isSigningIn) return null; // Prevent duplicate concurrent popups
 
     setIsSigningIn(true);
     try {
-      await signInWithPopup(auth, googleProvider);
+      const credential = await signInWithPopup(auth, googleProvider);
+      return credential.user;
     } catch (error) {
       const err = error as { code?: string; message?: string };
       
@@ -82,6 +83,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       } else {
         console.error("Firebase Sign-In Error:", err?.code, err?.message);
       }
+      return null;
     } finally {
       setIsSigningIn(false);
     }

@@ -1,12 +1,14 @@
 "use client";
 
 import React, { useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import {
   MessageSquarePlus,
   Compass,
   BookOpen,
   ShieldCheck,
   LayoutDashboard,
+  Link2,
   Menu,
   X,
   LogOut,
@@ -27,12 +29,34 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { user, isSigningIn, isTrainer, signInWithGoogle, logOut } = useAuth();
+  const pathname = usePathname();
+  const router = useRouter();
+
+  const effectivePanel = pathname === "/mapper" ? "mapper" : activePanel;
+
+  const handleNavClick = (panelId: string) => {
+    setMobileMenuOpen(false);
+    if (panelId === "mapper") {
+      if (pathname !== "/mapper") {
+        router.push("/mapper");
+      }
+      return;
+    }
+    if (pathname !== "/") {
+      router.push(
+        panelId === "home" ? "/" : `/?panel=${encodeURIComponent(panelId)}`
+      );
+      return;
+    }
+    setActivePanel(panelId);
+  };
 
   const navItems = [
     { id: "home", label: "Home", icon: Compass },
     { id: "ask", label: "Ask a Question", icon: MessageSquarePlus },
     { id: "topics", label: "Explore Topics", icon: Compass },
     { id: "learn", label: "Learning Corner", icon: BookOpen },
+    { id: "mapper", label: "Mapper", icon: Link2 },
   ];
 
   return (
@@ -40,10 +64,7 @@ export const Header: React.FC<HeaderProps> = ({
       <div className="max-w-6xl mx-auto px-3.5 sm:px-6 py-3 flex items-center justify-between gap-2">
         {/* Brand */}
         <div
-          onClick={() => {
-            setActivePanel("home");
-            setMobileMenuOpen(false);
-          }}
+          onClick={() => handleNavClick("home")}
           className="flex items-center gap-2.5 sm:gap-3 cursor-pointer group select-none min-w-0"
         >
           <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-brand-primary text-white flex items-center justify-center font-black text-base sm:text-lg shadow-sm group-hover:scale-105 transition-transform flex-shrink-0">
@@ -60,15 +81,15 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Desktop Navigation */}
-        <nav className="hidden lg:flex items-center gap-1.5 whitespace-nowrap">
+        <nav className="hidden lg:flex items-center gap-1 xl:gap-1.5 whitespace-nowrap">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const isActive = activePanel === item.id;
+            const isActive = effectivePanel === item.id;
             return (
               <button
                 key={item.id}
-                onClick={() => setActivePanel(item.id)}
-                className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 ${
+                onClick={() => handleNavClick(item.id)}
+                className={`px-2.5 xl:px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 ${
                   isActive
                     ? "bg-brand-secondary text-brand-primary shadow-sm"
                     : "text-brand-muted hover:text-brand-ink hover:bg-white"
@@ -85,9 +106,9 @@ export const Header: React.FC<HeaderProps> = ({
             <>
               <div className="h-4 w-px bg-brand-line mx-1" />
               <button
-                onClick={() => setActivePanel("admin")}
-                className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 border ${
-                  activePanel === "admin"
+                onClick={() => handleNavClick("admin")}
+                className={`px-2.5 xl:px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 border ${
+                  effectivePanel === "admin"
                     ? "bg-brand-primary text-white border-brand-primary shadow-sm"
                     : "border-brand-line text-brand-primary bg-white hover:bg-brand-secondary/40"
                 }`}
@@ -108,9 +129,9 @@ export const Header: React.FC<HeaderProps> = ({
             <>
               <div className="h-4 w-px bg-brand-line mx-1" />
               <button
-                onClick={() => setActivePanel("student-dashboard")}
-                className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 border ${
-                  activePanel === "student-dashboard"
+                onClick={() => handleNavClick("student-dashboard")}
+                className={`px-2.5 xl:px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 border ${
+                  effectivePanel === "student-dashboard"
                     ? "bg-brand-primary text-white border-brand-primary shadow-sm"
                     : "border-brand-line text-brand-ink bg-white hover:bg-brand-secondary/40"
                 }`}
@@ -204,12 +225,9 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Mobile Student Dashboard Button */}
           {user && !isTrainer && (
             <button
-              onClick={() => {
-                setActivePanel("student-dashboard");
-                setMobileMenuOpen(false);
-              }}
+              onClick={() => handleNavClick("student-dashboard")}
               className={`p-2 rounded-lg border text-xs font-bold flex items-center gap-1 ${
-                activePanel === "student-dashboard"
+                effectivePanel === "student-dashboard"
                   ? "bg-brand-primary text-white border-brand-primary"
                   : "bg-white border-brand-line text-brand-ink"
               }`}
@@ -221,12 +239,9 @@ export const Header: React.FC<HeaderProps> = ({
 
           {isTrainer && (
             <button
-              onClick={() => {
-                setActivePanel("admin");
-                setMobileMenuOpen(false);
-              }}
+              onClick={() => handleNavClick("admin")}
               className={`p-2 rounded-lg border relative transition-colors ${
-                activePanel === "admin"
+                effectivePanel === "admin"
                   ? "bg-brand-primary text-white border-brand-primary"
                   : "bg-white border-brand-line text-brand-primary"
               }`}
@@ -262,14 +277,11 @@ export const Header: React.FC<HeaderProps> = ({
 
           {navItems.map((item) => {
             const Icon = item.icon;
-            const isActive = activePanel === item.id;
+            const isActive = effectivePanel === item.id;
             return (
               <button
                 key={item.id}
-                onClick={() => {
-                  setActivePanel(item.id);
-                  setMobileMenuOpen(false);
-                }}
+                onClick={() => handleNavClick(item.id)}
                 className={`w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2.5 ${
                   isActive
                     ? "bg-brand-secondary text-brand-primary"
@@ -285,12 +297,9 @@ export const Header: React.FC<HeaderProps> = ({
           {user && !isTrainer && (
             <div className="pt-2">
               <button
-                onClick={() => {
-                  setActivePanel("student-dashboard");
-                  setMobileMenuOpen(false);
-                }}
+                onClick={() => handleNavClick("student-dashboard")}
                 className={`w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-bold flex items-center justify-between ${
-                  activePanel === "student-dashboard"
+                  effectivePanel === "student-dashboard"
                     ? "bg-brand-primary text-white"
                     : "bg-brand-secondary text-brand-primary"
                 }`}
@@ -306,10 +315,7 @@ export const Header: React.FC<HeaderProps> = ({
           {isTrainer && (
             <div className="pt-2">
               <button
-                onClick={() => {
-                  setActivePanel("admin");
-                  setMobileMenuOpen(false);
-                }}
+                onClick={() => handleNavClick("admin")}
                 className="w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-bold flex items-center justify-between bg-brand-primary text-white"
               >
                 <div className="flex items-center gap-2">

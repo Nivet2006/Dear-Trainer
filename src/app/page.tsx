@@ -41,6 +41,19 @@ export default function HomePage() {
   const [selectedTopicForAsk, setSelectedTopicForAsk] = useState<string>("");
 
   useEffect(() => {
+    const requestedPanel = new URLSearchParams(window.location.search).get("panel");
+    const validPanels = new Set([
+      "home",
+      "ask",
+      "topics",
+      "learn",
+      "student-dashboard",
+      "admin",
+    ]);
+    if (requestedPanel && validPanels.has(requestedPanel)) {
+      setActivePanel(requestedPanel);
+    }
+
     // Fast initial load from local cache
     const loaded = getStoredQuestions();
     setQuestions(loaded);

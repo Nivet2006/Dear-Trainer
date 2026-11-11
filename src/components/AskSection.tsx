@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { DEPARTMENTS, SEMESTERS, TOPICS, TopicItem, QuestionSubmission } from "../data/knowledge";
 import { saveQuestionSubmission } from "../lib/storage";
-import { addQuestionToFirestore } from "../lib/firestore";
+import { addQuestionToFirestore, getStudentByEmailFromFirestore } from "../lib/firestore";
 import { Send, CheckCircle2, AlertCircle, Shield, Info } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
@@ -23,8 +23,14 @@ export const AskSection: React.FC<AskSectionProps> = ({
   semesters,
 }) => {
   const activeTopics = topics && topics.length > 0 ? topics : TOPICS;
-  const activeDepartments = departments && departments.length > 0 ? departments : Array.from(DEPARTMENTS);
-  const activeSemesters = semesters && semesters.length > 0 ? semesters : Array.from(SEMESTERS);
+  const activeDepartments = useMemo(
+    () => (departments && departments.length > 0 ? departments : Array.from(DEPARTMENTS)),
+    [departments]
+  );
+  const activeSemesters = useMemo(
+    () => (semesters && semesters.length > 0 ? semesters : Array.from(SEMESTERS)),
+    [semesters]
+  );
   const { user } = useAuth();
   const [formData, setFormData] = useState({
     studentName: "",
@@ -46,14 +52,41 @@ export const AskSection: React.FC<AskSectionProps> = ({
   }, [initialTopic]);
 
   useEffect(() => {
-    if (user) {
-      setFormData((prev) => ({
-        ...prev,
-        studentName: prev.studentName || user.displayName || "",
-        collegeEmail: prev.collegeEmail || user.email || "",
-      }));
+    if (!user) return;
+    let cancelled = false;
+
+    setFormData((prev) => ({
+      ...prev,
+      studentName: prev.studentName || user.displayName || "",
+      collegeEmail: prev.collegeEmail || user.email || "",
+    }));
+
+    if (user.email) {
+      getStudentByEmailFromFirestore(user.email).then((mapped) => {
+        if (cancelled || !mapped) return;
+        const matchedDept = activeDepartments.find(
+          (d) => d.toLowerCase() === mapped.department.trim().toLowerCase()
+        );
+        const matchedSem = activeSemesters.find(
+          (s) =>
+            s.toLowerCase() === mapped.semester.trim().toLowerCase() ||
+            mapped.semester.trim().toLowerCase().startsWith(s.toLowerCase())
+        );
+
+        setFormData((prev) => ({
+          ...prev,
+          studentName: prev.studentName || mapped.fullName || user.displayName || "",
+          collegeEmail: prev.collegeEmail || mapped.emailId || user.email || "",
+          department: prev.department || matchedDept || "",
+          semester: prev.semester || matchedSem || "",
+        }));
+      });
     }
-  }, [user]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, activeDepartments, activeSemesters]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

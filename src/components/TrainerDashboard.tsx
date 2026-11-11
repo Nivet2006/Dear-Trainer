@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
-import { QuestionSubmission, QuestionStatus, ConversationMessage } from "../data/knowledge";
+import { QuestionSubmission, QuestionStatus, ConversationMessage, StudentRecord } from "../data/knowledge";
 import {
   updateQuestionStatusAndAnswer,
   addMessageToStoredQuestion,
@@ -13,10 +13,12 @@ import {
   subscribeToAdminEmails,
   addAdminEmailToFirestore,
   removeAdminEmailFromFirestore,
+  subscribeToStudents,
 } from "../lib/firestore";
 import { PRIMARY_ADMIN_EMAIL } from "../config/admins";
 import { useAuth } from "../context/AuthContext";
 import { ConversationChatView } from "./ConversationChatView";
+import { StudentsManager } from "./StudentsManager";
 import {
   Search,
   Sparkles,
@@ -30,6 +32,8 @@ import {
   Trash2,
   Star,
   Archive,
+  Users,
+  MessageSquare,
 } from "lucide-react";
 
 function extractUniqueFieldValues(
@@ -55,6 +59,9 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
   onQuestionsChange,
 }) => {
   const { user } = useAuth();
+  const [activeTab, setActiveTab] = useState<"queries" | "students">("queries");
+  const [students, setStudents] = useState<StudentRecord[]>([]);
+  const [loadingStudents, setLoadingStudents] = useState(true);
   const [selectedQuestionId, setSelectedQuestionId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedDept, setSelectedDept] = useState("All");
@@ -98,10 +105,22 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
   }, [availableTopics, selectedTopic]);
 
   useEffect(() => {
-    const unsub = subscribeToAdminEmails((emails) => {
+    const unsubAdmins = subscribeToAdminEmails((emails) => {
       setAdminEmails(emails);
     });
-    return () => unsub();
+    const unsubStudents = subscribeToStudents(
+      (list) => {
+        setStudents(list);
+        setLoadingStudents(false);
+      },
+      () => {
+        setLoadingStudents(false);
+      }
+    );
+    return () => {
+      unsubAdmins();
+      unsubStudents();
+    };
   }, []);
 
   const newCount = questions.filter((q) => q.status === "New").length;
@@ -348,7 +367,44 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
         </div>
       </div>
 
-      {/* Metrics Row */}
+      {/* Dashboard View Switcher: Queries vs Students Onboarding & Mapping */}
+      <div className="inline-flex w-full sm:w-auto p-1 rounded-2xl bg-white border border-brand-line shadow-sm">
+        <button
+          type="button"
+          onClick={() => setActiveTab("queries")}
+          className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-all ${
+            activeTab === "queries"
+              ? "bg-brand-primary text-white shadow-sm"
+              : "text-brand-muted hover:text-brand-ink"
+          }`}
+        >
+          <MessageSquare className="w-3.5 h-3.5" />
+          <span>Queries ({questions.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("students")}
+          className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-all ${
+            activeTab === "students"
+              ? "bg-brand-primary text-white shadow-sm"
+              : "text-brand-muted hover:text-brand-ink"
+          }`}
+        >
+          <Users className="w-3.5 h-3.5 text-brand-accent" />
+          <span>Students ({students.length})</span>
+        </button>
+      </div>
+
+      {activeTab === "students" ? (
+        <StudentsManager
+          students={students}
+          loading={loadingStudents}
+          onShowToast={showToast}
+        />
+      ) : (
+        <>
+          {/* Metrics Row */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
         <div className="bg-white p-4 sm:p-5 rounded-2xl border border-brand-line shadow-sm col-span-2 sm:col-span-4 lg:col-span-1">
           <div className="text-[11px] sm:text-xs font-bold text-brand-muted uppercase tracking-wider mb-1">
@@ -587,6 +643,8 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
           onEditInitialAnswer={handleEditInitialAnswer}
           onMarkResolved={handleMarkResolved}
         />
+      )}
+        </>
       )}
 
       {/* Admin Email Management Modal */}

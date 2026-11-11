@@ -2,13 +2,17 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   setDoc,
   addDoc,
   updateDoc,
   deleteDoc,
   onSnapshot,
   query,
+  where,
   orderBy,
+  writeBatch,
+  runTransaction,
   serverTimestamp,
   arrayUnion,
   arrayRemove,
@@ -21,6 +25,8 @@ import {
   ConversationMessage,
   TopicItem,
   LearningModule,
+  StudentRecord,
+  StudentMappingSource,
   DEFAULT_TOPICS,
   DEFAULT_LEARNING_MODULES,
   DEFAULT_DEPARTMENTS,
@@ -33,6 +39,12 @@ const QUESTIONS_COLLECTION = "questions";
 const TOPICS_COLLECTION = "topics";
 const MODULES_COLLECTION = "learning_modules";
 const SETTINGS_COLLECTION = "settings";
+const STUDENTS_COLLECTION = "students";
+const STUDENT_EMAIL_INDEX_COLLECTION = "student_email_index";
+
+function toEmailIndexId(email: string): string {
+  return encodeURIComponent(email.trim().toLowerCase());
+}
 
 function parseFirestoreTimestamp(value: unknown): string | undefined {
   if (!value) return undefined;
@@ -417,4 +429,424 @@ export async function removeAdminEmailFromFirestore(email: string): Promise<void
   const normalized = email.trim().toLowerCase();
   const docRef = doc(db, SETTINGS_COLLECTION, "admins");
   await updateDoc(docRef, { emails: arrayRemove(normalized) });
+}
+
+// ==========================================
+// 6. STUDENT ONBOARDING & GOOGLE MAPPER
+// ==========================================
+
+function mapDocToStudentRecord(
+  id: string,
+  data: Record<string, unknown>
+): StudentRecord {
+  const emailId = String(data.emailId || "").trim().toLowerCase();
+  const usn = String(data.usn || "").trim().toUpperCase();
+  return {
+    id,
+    fullName: String(data.fullName || "").trim(),
+    department: String(data.department || "").trim(),
+    semester: String(data.semester || "").trim(),
+    usn,
+    emailId,
+    googleUid: data.googleUid ? String(data.googleUid) : undefined,
+    googleDisplayName: data.googleDisplayName ? String(data.googleDisplayName) : undefined,
+    googlePhotoUrl: data.googlePhotoUrl ? String(data.googlePhotoUrl) : undefined,
+    isMapped: Boolean(data.isMapped || emailId),
+    mappedAt: parseFirestoreTimestamp(data.mappedAt) || (typeof data.mappedAtIso === "string" ? data.mappedAtIso : undefined),
+    mappingSource: (data.mappingSource as StudentMappingSource) || undefined,
+    createdAt:
+      parseFirestoreTimestamp(data.createdAt) ||
+      (typeof data.createdAtIso === "string" ? data.createdAtIso : new Date().toISOString()),
+    updatedAt: parseFirestoreTimestamp(data.updatedAt),
+  };
+}
+
+export function subscribeToStudents(
+  onUpdate: (students: StudentRecord[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  try {
+    const q = query(
+      collection(db, STUDENTS_COLLECTION),
+      orderBy("createdAt", "desc")
+    );
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const list = snapshot.docs.map((d) =>
+          mapDocToStudentRecord(d.id, d.data() as Record<string, unknown>)
+        );
+        onUpdate(list);
+      },
+      (err) => {
+        console.warn("Firestore students listener notice:", err.message);
+        if (onError) onError(err);
+      }
+    );
+    return unsubscribe;
+  } catch (err) {
+    console.warn("Could not attach Firestore students listener:", err);
+    return () => {};
+  }
+}
+
+export async function getStudentByEmailFromFirestore(
+  email: string
+): Promise<StudentRecord | null> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return null;
+  try {
+    const q = query(
+      collection(db, STUDENTS_COLLECTION),
+      where("emailId", "==", normalized)
+    );
+    const snap = await getDocs(q);
+    if (snap.empty) return null;
+    const first = snap.docs[0];
+    return mapDocToStudentRecord(first.id, first.data() as Record<string, unknown>);
+  } catch {
+    return null;
+  }
+}
+
+export interface StudentOnboardingInput {
+  fullName: string;
+  department: string;
+  semester: string;
+  usn: string;
+  emailId: string;
+}
+
+export async function bulkImportStudentsToFirestore(
+  inputs: StudentOnboardingInput[]
+): Promise<{ importedCount: number; skippedCount: number }> {
+  if (inputs.length === 0) return { importedCount: 0, skippedCount: 0 };
+
+  // Re-verify live Firestore records to strictly enforce 1-student = 1-email and unique USN
+  const [liveStudentsSnap, liveEmailIndexSnap] = await Promise.all([
+    getDocs(collection(db, STUDENTS_COLLECTION)),
+    getDocs(collection(db, STUDENT_EMAIL_INDEX_COLLECTION)),
+  ]);
+
+  const takenEmails = new Set<string>();
+  const takenUsns = new Set<string>();
+
+  for (const d of liveStudentsSnap.docs) {
+    const data = d.data();
+    const e = String(data.emailId || "").trim().toLowerCase();
+    const u = String(data.usn || "").trim().toUpperCase();
+    if (e) takenEmails.add(e);
+    if (u) takenUsns.add(u);
+  }
+  for (const d of liveEmailIndexSnap.docs) {
+    const e = String(d.data().email || "").trim().toLowerCase();
+    if (e) takenEmails.add(e);
+  }
+
+  const readyToInsert: StudentOnboardingInput[] = [];
+  let skippedCount = 0;
+
+  for (const raw of inputs) {
+    const fullName = raw.fullName.trim();
+    const department = raw.department.trim();
+    const semester = raw.semester.trim();
+    const usn = raw.usn.trim().toUpperCase();
+    const emailId = raw.emailId.trim().toLowerCase();
+
+    if (!fullName || (!usn && !emailId)) {
+      skippedCount++;
+      continue;
+    }
+    if (emailId && takenEmails.has(emailId)) {
+      skippedCount++;
+      continue;
+    }
+    if (usn && takenUsns.has(usn)) {
+      skippedCount++;
+      continue;
+    }
+
+    if (emailId) takenEmails.add(emailId);
+    if (usn) takenUsns.add(usn);
+    readyToInsert.push({ fullName, department, semester, usn, emailId });
+  }
+
+  const nowIso = new Date().toISOString();
+  // Chunk at 200 students (up to 400 Firestore ops per batch, well under the 500-op limit)
+  const CHUNK_SIZE = 200;
+  for (let i = 0; i < readyToInsert.length; i += CHUNK_SIZE) {
+    const chunk = readyToInsert.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+
+    for (const item of chunk) {
+      const studentRef = doc(collection(db, STUDENTS_COLLECTION));
+      const hasEmail = Boolean(item.emailId);
+      batch.set(
+        studentRef,
+        stripUndefined({
+          fullName: item.fullName,
+          department: item.department,
+          semester: item.semester,
+          usn: item.usn,
+          emailId: item.emailId,
+          isMapped: hasEmail,
+          mappedAt: hasEmail ? serverTimestamp() : null,
+          mappedAtIso: hasEmail ? nowIso : undefined,
+          mappingSource: hasEmail ? "csv" : null,
+          createdAt: serverTimestamp(),
+          createdAtIso: nowIso,
+          updatedAt: serverTimestamp(),
+        })
+      );
+
+      if (hasEmail) {
+        const indexRef = doc(
+          db,
+          STUDENT_EMAIL_INDEX_COLLECTION,
+          toEmailIndexId(item.emailId)
+        );
+        batch.set(indexRef, {
+          email: item.emailId,
+          studentId: studentRef.id,
+          fullName: item.fullName,
+          usn: item.usn,
+          mappedAt: serverTimestamp(),
+        });
+      }
+    }
+
+    await batch.commit();
+  }
+
+  return {
+    importedCount: readyToInsert.length,
+    skippedCount,
+  };
+}
+
+export async function addSingleStudentToFirestore(
+  input: StudentOnboardingInput
+): Promise<string> {
+  const fullName = input.fullName.trim();
+  const department = input.department.trim();
+  const semester = input.semester.trim();
+  const usn = input.usn.trim().toUpperCase();
+  const emailId = input.emailId.trim().toLowerCase();
+
+  if (!fullName) {
+    throw new Error("Full name is required.");
+  }
+  if (!usn && !emailId) {
+    throw new Error("Please provide either a USN or an Email ID.");
+  }
+
+  if (usn) {
+    const usnSnap = await getDocs(
+      query(collection(db, STUDENTS_COLLECTION), where("usn", "==", usn))
+    );
+    if (!usnSnap.empty) {
+      const owner = usnSnap.docs[0].data().fullName || "another student";
+      throw new Error(`USN ${usn} is already registered to ${owner}.`);
+    }
+  }
+
+  if (emailId) {
+    const emailSnap = await getDocs(
+      query(collection(db, STUDENTS_COLLECTION), where("emailId", "==", emailId))
+    );
+    if (!emailSnap.empty) {
+      const owner = emailSnap.docs[0].data().fullName || "another student";
+      throw new Error(
+        `Email ${emailId} is already linked to ${owner}. One student per email only.`
+      );
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const studentRef = doc(collection(db, STUDENTS_COLLECTION));
+
+  await runTransaction(db, async (tx) => {
+    if (emailId) {
+      const indexRef = doc(
+        db,
+        STUDENT_EMAIL_INDEX_COLLECTION,
+        toEmailIndexId(emailId)
+      );
+      const indexSnap = await tx.get(indexRef);
+      if (indexSnap.exists()) {
+        const owner = indexSnap.data().fullName || "another student";
+        throw new Error(
+          `Email ${emailId} is already mapped to ${owner}. One student per email only.`
+        );
+      }
+      tx.set(indexRef, {
+        email: emailId,
+        studentId: studentRef.id,
+        fullName,
+        usn,
+        mappedAt: serverTimestamp(),
+      });
+    }
+
+    tx.set(
+      studentRef,
+      stripUndefined({
+        fullName,
+        department,
+        semester,
+        usn,
+        emailId,
+        isMapped: Boolean(emailId),
+        mappedAt: emailId ? serverTimestamp() : null,
+        mappedAtIso: emailId ? nowIso : undefined,
+        mappingSource: emailId ? "trainer" : null,
+        createdAt: serverTimestamp(),
+        createdAtIso: nowIso,
+        updatedAt: serverTimestamp(),
+      })
+    );
+  });
+
+  return studentRef.id;
+}
+
+export async function mapStudentWithGoogleInFirestore(
+  studentId: string,
+  googleAccount: {
+    email: string;
+    uid: string;
+    displayName?: string | null;
+    photoURL?: string | null;
+  }
+): Promise<StudentRecord> {
+  const normalizedEmail = googleAccount.email.trim().toLowerCase();
+  if (!normalizedEmail) {
+    throw new Error("The selected Google account does not have an email address.");
+  }
+
+  // Pre-transaction check in case a pre-seeded CSV student record had emailId without index doc
+  const existingEmailSnap = await getDocs(
+    query(collection(db, STUDENTS_COLLECTION), where("emailId", "==", normalizedEmail))
+  );
+  for (const existingDoc of existingEmailSnap.docs) {
+    if (existingDoc.id !== studentId) {
+      const ownerName = existingDoc.data().fullName || "another student";
+      throw new Error(
+        `This Google account (${normalizedEmail}) is already mapped to ${ownerName}. One Google email can only be linked to one student.`
+      );
+    }
+  }
+
+  const studentRef = doc(db, STUDENTS_COLLECTION, studentId);
+  const indexRef = doc(
+    db,
+    STUDENT_EMAIL_INDEX_COLLECTION,
+    toEmailIndexId(normalizedEmail)
+  );
+  const nowIso = new Date().toISOString();
+
+  const updated = await runTransaction(db, async (tx) => {
+    const [studentSnap, indexSnap] = await Promise.all([
+      tx.get(studentRef),
+      tx.get(indexRef),
+    ]);
+
+    if (!studentSnap.exists()) {
+      throw new Error("Student record could not be found.");
+    }
+
+    const currentData = studentSnap.data();
+    const existingStudentEmail = String(currentData.emailId || "").trim().toLowerCase();
+    if (currentData.isMapped || existingStudentEmail) {
+      throw new Error(
+        `${currentData.fullName || "This student"} is already mapped and locked.`
+      );
+    }
+
+    if (indexSnap.exists() && indexSnap.data().studentId !== studentId) {
+      const ownerName = indexSnap.data().fullName || "another student";
+      throw new Error(
+        `This Google account (${normalizedEmail}) is already mapped to ${ownerName}. One Google email can only be linked to one student.`
+      );
+    }
+
+    const patch: Record<string, unknown> = stripUndefined({
+      emailId: normalizedEmail,
+      googleUid: googleAccount.uid,
+      googleDisplayName: googleAccount.displayName || undefined,
+      googlePhotoUrl: googleAccount.photoURL || undefined,
+      isMapped: true,
+      mappedAt: serverTimestamp(),
+      mappedAtIso: nowIso,
+      mappingSource: "google-mapper",
+      updatedAt: serverTimestamp(),
+    });
+
+    tx.update(studentRef, patch);
+    tx.set(indexRef, {
+      email: normalizedEmail,
+      studentId,
+      fullName: currentData.fullName || "",
+      usn: currentData.usn || "",
+      mappedAt: serverTimestamp(),
+    });
+
+    return mapDocToStudentRecord(studentId, {
+      ...currentData,
+      ...patch,
+      mappedAt: nowIso,
+    });
+  });
+
+  return updated;
+}
+
+export async function resetStudentMappingInFirestore(
+  studentId: string
+): Promise<void> {
+  const studentRef = doc(db, STUDENTS_COLLECTION, studentId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(studentRef);
+    if (!snap.exists()) return;
+    const emailId = String(snap.data().emailId || "").trim().toLowerCase();
+    if (emailId) {
+      const indexRef = doc(
+        db,
+        STUDENT_EMAIL_INDEX_COLLECTION,
+        toEmailIndexId(emailId)
+      );
+      tx.delete(indexRef);
+    }
+    tx.update(studentRef, {
+      emailId: "",
+      googleUid: "",
+      googleDisplayName: "",
+      googlePhotoUrl: "",
+      isMapped: false,
+      mappedAt: null,
+      mappedAtIso: "",
+      mappingSource: null,
+      updatedAt: serverTimestamp(),
+    });
+  });
+}
+
+export async function deleteStudentFromFirestore(
+  studentId: string
+): Promise<void> {
+  const studentRef = doc(db, STUDENTS_COLLECTION, studentId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(studentRef);
+    if (!snap.exists()) return;
+    const emailId = String(snap.data().emailId || "").trim().toLowerCase();
+    if (emailId) {
+      const indexRef = doc(
+        db,
+        STUDENT_EMAIL_INDEX_COLLECTION,
+        toEmailIndexId(emailId)
+      );
+      tx.delete(indexRef);
+    }
+    tx.delete(studentRef);
+  });
 }
