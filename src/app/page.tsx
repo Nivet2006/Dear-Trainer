@@ -26,6 +26,7 @@ import {
   subscribeToAcademicMeta,
 } from "../lib/firestore";
 import { useAuth } from "../context/AuthContext";
+import { PRIMARY_ADMIN_EMAIL } from "../config/admins";
 import { ShieldAlert } from "lucide-react";
 
 export default function HomePage() {
@@ -237,7 +238,10 @@ export default function HomePage() {
                 </div>
                 <h3 className="text-xl font-black text-brand-ink">Trainer Authorization Required</h3>
                 <p className="text-xs sm:text-sm text-brand-muted leading-relaxed">
-                  The Trainer Dashboard is strictly reserved for verified GCEM soft-skills trainers. Please sign in using your authorized trainer Google account (<code className="bg-brand-surfaceSoft px-2 py-0.5 rounded text-brand-ink font-mono text-[11px]">onepercentclub.admin@gmail.com</code>).
+                  The Trainer Dashboard is strictly reserved for verified GCEM soft-skills trainers. Please sign in using your authorized trainer Google account
+                  {PRIMARY_ADMIN_EMAIL ? (
+                    <> (<code className="bg-brand-surfaceSoft px-2 py-0.5 rounded text-brand-ink font-mono text-[11px]">{PRIMARY_ADMIN_EMAIL}</code>)</>
+                  ) : null}.
                 </p>
                 <div className="pt-2">
                   <button

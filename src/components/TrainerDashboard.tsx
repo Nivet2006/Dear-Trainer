@@ -10,6 +10,7 @@ import {
   removeAdminEmailFromFirestore,
 } from "../lib/firestore";
 import { generateTrainerDraft } from "../lib/ai-engine";
+import { PRIMARY_ADMIN_EMAIL } from "../config/admins";
 import {
   Search,
   Sparkles,
@@ -133,7 +134,7 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
   };
 
   const handleRemoveAdminEmail = async (email: string) => {
-    if (email === "onepercentclub.admin@gmail.com") {
+    if (PRIMARY_ADMIN_EMAIL && email.toLowerCase() === PRIMARY_ADMIN_EMAIL.toLowerCase()) {
       alert("The primary admin email cannot be removed.");
       return;
     }
@@ -601,7 +602,9 @@ export const TrainerDashboard: React.FC<TrainerDashboardProps> = ({
               </label>
               <div className="divide-y divide-brand-line border border-brand-line rounded-2xl max-h-56 overflow-y-auto bg-brand-surfaceSoft/40">
                 {adminEmails.map((email) => {
-                  const isPrimary = email === "onepercentclub.admin@gmail.com";
+                  const isPrimary = Boolean(
+                    PRIMARY_ADMIN_EMAIL && email.toLowerCase() === PRIMARY_ADMIN_EMAIL.toLowerCase()
+                  );
                   return (
                     <div
                       key={email}

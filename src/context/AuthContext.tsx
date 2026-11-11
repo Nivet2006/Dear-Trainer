@@ -8,7 +8,7 @@ import {
   signOut,
 } from "firebase/auth";
 import { auth, googleProvider } from "../lib/firebase";
-import { isAuthorizedTrainer } from "../config/admins";
+import { isAuthorizedTrainer, PRIMARY_ADMIN_EMAIL } from "../config/admins";
 import { subscribeToAdminEmails } from "../lib/firestore";
 
 interface AuthContextType {
@@ -33,7 +33,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [isSigningIn, setIsSigningIn] = useState(false);
-  const [adminEmails, setAdminEmails] = useState<string[]>(["onepercentclub.admin@gmail.com"]);
+  const [adminEmails, setAdminEmails] = useState<string[]>(
+    PRIMARY_ADMIN_EMAIL ? [PRIMARY_ADMIN_EMAIL] : []
+  );
 
   useEffect(() => {
     const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {

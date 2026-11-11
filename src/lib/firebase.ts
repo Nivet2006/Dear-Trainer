@@ -4,13 +4,13 @@ import { getFirestore } from "firebase/firestore";
 import { getAnalytics, isSupported } from "firebase/analytics";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyBIs5grMxomCiSF8L5QS0e8-QYsY89oXaA",
-  authDomain: "dear-trainer.firebaseapp.com",
-  projectId: "dear-trainer",
-  storageBucket: "dear-trainer.firebasestorage.app",
-  messagingSenderId: "298899683004",
-  appId: "1:298899683004:web:aeec30b6dd8c968c42c2b9",
-  measurementId: "G-0TY34CQ980",
+  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || "",
+  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || "",
+  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "",
+  storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || "",
+  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || "",
+  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID || "",
+  measurementId: process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID || "",
 };
 
 // Initialize Firebase (singleton pattern for Next.js)

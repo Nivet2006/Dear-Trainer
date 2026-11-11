@@ -25,6 +25,7 @@ import {
   DEFAULT_SEMESTERS,
 } from "../data/knowledge";
 import { getStoredQuestions } from "./storage";
+import { PRIMARY_ADMIN_EMAIL } from "../config/admins";
 
 const QUESTIONS_COLLECTION = "questions";
 const TOPICS_COLLECTION = "topics";
@@ -312,7 +313,7 @@ export function subscribeToAcademicMeta(
 // 5. DYNAMIC AUTHORIZED ADMIN / TRAINER EMAILS
 // ==========================================
 
-const DEFAULT_ADMIN_EMAILS = ["onepercentclub.admin@gmail.com"];
+const DEFAULT_ADMIN_EMAILS = PRIMARY_ADMIN_EMAIL ? [PRIMARY_ADMIN_EMAIL] : [];
 
 export function subscribeToAdminEmails(
   onUpdate: (emails: string[]) => void
