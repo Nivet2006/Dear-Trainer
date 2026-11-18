@@ -240,7 +240,13 @@ export function subscribeToTopics(
               details: Array.isArray(data.details) ? data.details : [],
             };
           });
-          onUpdate(items);
+          const itemsById = new Map(items.map((item) => [item.id, item]));
+          const defaultIds = new Set(DEFAULT_TOPICS.map((topic) => topic.id));
+          const mergedTopics = [
+            ...DEFAULT_TOPICS.map((topic) => itemsById.get(topic.id) || topic),
+            ...items.filter((item) => !defaultIds.has(item.id)),
+          ];
+          onUpdate(mergedTopics);
         } else {
           // Seed defaults into database if freshly created
           try {
